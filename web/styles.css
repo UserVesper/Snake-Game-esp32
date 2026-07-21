@@ -1,0 +1,256 @@
+:root {
+  color-scheme: dark;
+  --bg: #101417;
+  --panel: #182024;
+  --panel-2: #202a2f;
+  --line: #354249;
+  --text: #edf6f0;
+  --muted: #9fb1aa;
+  --snake: #60d394;
+  --snake-dark: #2f8b57;
+  --food: #ff6b6b;
+  --gold: #ffd166;
+  --focus: #73d2de;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(96, 211, 148, 0.12), transparent 28rem),
+    linear-gradient(135deg, #0f1417 0%, #151f22 48%, #17181d 100%);
+  color: var(--text);
+  font-family: Segoe UI, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  min-height: 44px;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+button:hover {
+  border-color: var(--focus);
+  background: #26343a;
+}
+
+button:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+button:focus-visible {
+  outline: 3px solid rgba(115, 210, 222, 0.45);
+  outline-offset: 2px;
+}
+
+.app-shell {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.game-stage {
+  display: grid;
+  gap: 16px;
+  max-width: min(920px, 100%);
+  width: 100%;
+}
+
+.topbar {
+  align-items: end;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+h1 {
+  font-size: clamp(2rem, 8vw, 5rem);
+  line-height: 0.9;
+  margin: 0 0 10px;
+}
+
+p {
+  color: var(--muted);
+  font-size: 1rem;
+  margin: 0;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.stats span {
+  align-items: center;
+  background: rgba(24, 32, 36, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: inline-flex;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.stats strong {
+  color: var(--gold);
+  font-size: 1.25rem;
+}
+
+.board-wrap {
+  aspect-ratio: 1;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  position: relative;
+  width: min(100%, 70vh);
+  justify-self: center;
+}
+
+canvas {
+  display: block;
+  height: 100%;
+  touch-action: none;
+  width: 100%;
+}
+
+.overlay {
+  align-items: center;
+  background: rgba(13, 18, 20, 0.74);
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  justify-content: center;
+  opacity: 1;
+  padding: 24px;
+  pointer-events: none;
+  position: absolute;
+  text-align: center;
+  transition: opacity 160ms ease;
+}
+
+.overlay.hidden {
+  opacity: 0;
+}
+
+.overlay strong {
+  font-size: clamp(1.75rem, 7vw, 4rem);
+  line-height: 1;
+}
+
+.overlay span {
+  color: var(--muted);
+  margin-top: 12px;
+}
+
+.controls-row {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.touch-pad {
+  display: grid;
+  gap: 8px;
+  grid-template-areas:
+    ". up ."
+    "left . right"
+    ". down .";
+  grid-template-columns: repeat(3, 64px);
+  justify-content: center;
+}
+
+.pad {
+  aspect-ratio: 1;
+  font-size: 1.4rem;
+  min-height: 0;
+  width: 64px;
+}
+
+.up {
+  grid-area: up;
+}
+
+.left {
+  grid-area: left;
+}
+
+.right {
+  grid-area: right;
+}
+
+.down {
+  grid-area: down;
+}
+
+@media (min-width: 820px) {
+  .game-stage {
+    grid-template-columns: minmax(0, 1fr) 210px;
+  }
+
+  .topbar,
+  .board-wrap {
+    grid-column: 1;
+  }
+
+  .controls-row,
+  .touch-pad {
+    align-self: start;
+    grid-column: 2;
+  }
+
+  .controls-row {
+    grid-row: 2;
+    grid-template-columns: 1fr;
+    margin-top: 8px;
+  }
+
+  .touch-pad {
+    grid-row: 2;
+    margin-top: 170px;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell {
+    padding: 14px;
+  }
+
+  .topbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .stats {
+    justify-content: stretch;
+  }
+
+  .stats span {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .controls-row {
+    grid-template-columns: 1fr;
+  }
+}

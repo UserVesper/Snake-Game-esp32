@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Snake</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="game-stage" aria-label="Jogo da cobrinha">
+        <div class="topbar">
+          <div>
+            <h1>Snake</h1>
+            <p id="statusText">Pegue a fruta e cresca sem bater.</p>
+          </div>
+          <div class="stats" aria-label="Pontuacao">
+            <span>Pontos <strong id="score">0</strong></span>
+            <span>Recorde <strong id="bestScore">0</strong></span>
+          </div>
+        </div>
+
+        <div class="board-wrap">
+          <canvas id="gameCanvas" width="600" height="600" aria-label="Tabuleiro do jogo"></canvas>
+          <div class="overlay" id="overlay">
+            <strong id="overlayTitle">Pronto?</strong>
+            <span id="overlayText">Pressione Espaco ou toque em iniciar.</span>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="startBtn" type="button">Iniciar</button>
+          <button id="pauseBtn" type="button">Pausar</button>
+          <button id="restartBtn" type="button">Reiniciar</button>
+        </div>
+
+        <div class="touch-pad" aria-label="Controles direcionais">
+          <button class="pad up" type="button" data-dir="up" aria-label="Cima">&uarr;</button>
+          <button class="pad left" type="button" data-dir="left" aria-label="Esquerda">&larr;</button>
+          <button class="pad right" type="button" data-dir="right" aria-label="Direita">&rarr;</button>
+          <button class="pad down" type="button" data-dir="down" aria-label="Baixo">&darr;</button>
+        </div>
+      </section>
+    </main>
+
+    <script src="game.js"></script>
+  </body>
+</html>
