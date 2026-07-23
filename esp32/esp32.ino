@@ -349,6 +349,13 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     .dpad .left { grid-column: 1; grid-row: 2; }
     .dpad .right { grid-column: 3; grid-row: 2; }
     .dpad .down { grid-column: 2; grid-row: 3; }
+
+    /* Esconde as setas virtuais apenas em telas/dispositivos com mouse preciso (Desktop) */
+    @media (hover: hover) and (pointer: fine) {
+      .dpad {
+        display: none !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -404,7 +411,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       if (e.code === 'KeyR') sendControl('restart');
     });
 
-    async function pollState() {
+   async function pollState() {
       try {
         const res = await fetch('/state');
         const data = await res.json();
@@ -412,6 +419,8 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
         document.getElementById('best').innerText = data.bestScore;
 
         const overlay = document.getElementById('overlay');
+        const isDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
         if (data.gameOver) {
           overlay.classList.remove('hidden');
           document.getElementById('ovTitle').innerText = 'Fim de Jogo!';
@@ -419,11 +428,20 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
         } else if (data.gamePaused) {
           overlay.classList.remove('hidden');
           document.getElementById('ovTitle').innerText = 'Pausado';
-          document.getElementById('ovSub').innerText = 'Clique em Pausar para continuar';
+          document.getElementById('ovSub').innerText = isDesktop 
+            ? 'Pressione P ou clique em Pausar para continuar' 
+            : 'Clique em Pausar para continuar';
         } else if (!data.gameRunning) {
           overlay.classList.remove('hidden');
           document.getElementById('ovTitle').innerText = 'Pronto?';
-          document.getElementById('ovSub').innerText = 'Clique em Iniciar para jogar';
+          
+          // AQUI ESTÁ O SEU IF:
+          if (isDesktop) {
+            document.getElementById('ovSub').innerText = 'Use as setas ou WASD para mover | Espaço para iniciar';
+          } else {
+            document.getElementById('ovSub').innerText = 'Clique em Iniciar para jogar';
+          }
+
         } else {
           overlay.classList.add('hidden');
         }
