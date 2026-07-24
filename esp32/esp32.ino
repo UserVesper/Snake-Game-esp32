@@ -396,18 +396,92 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     }
     button:active { background: #334155; transform: scale(0.98); }
     .btn-primary { background: #0284c7; border-color: #0369a1; }
-    .dpad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 8px; width: 200px; height: 200px; margin: 0 auto; }
-    .dpad button { width: 100%; height: 100%; font-size: 1.5rem; display: flex; align-items: center; justify-content: center; }
-    .dpad .up { grid-column: 2; grid-row: 1; }
-    .dpad .left { grid-column: 1; grid-row: 2; }
-    .dpad .right { grid-column: 3; grid-row: 2; }
-    .dpad .down { grid-column: 2; grid-row: 3; }
-
-    /* Esconde as setas virtuais apenas em telas/dispositivos com mouse preciso (Desktop) */
-    @media (hover: hover) and (pointer: fine) {
-      .dpad {
-        display: none !important;
-      }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 6px;
+      width: 210px;
+      height: 210px;
+      margin: 12px auto 0;
+      padding: 10px;
+      background: #090d16;
+      border: 2px solid #334155;
+      border-radius: 50%;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.6), 0 6px 20px rgba(0, 0, 0, 0.4);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    .dbtn {
+      background: #1e293b;
+      color: #38bdf8;
+      border: 1px solid #334155;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      transition: all 0.1s ease;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.25);
+    }
+    .dbtn:hover {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+    }
+    .dbtn:active, .dbtn.active {
+      background: #0369a1;
+      color: #ffffff;
+      transform: scale(0.92);
+      border-color: #7de8ff;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4), 0 0 15px rgba(56, 189, 248, 0.8);
+    }
+    .dbtn svg {
+      pointer-events: none;
+      transition: transform 0.1s ease;
+    }
+    .dbtn:active svg, .dbtn.active svg {
+      transform: scale(1.15);
+    }
+    .dpad .up {
+      grid-column: 2;
+      grid-row: 1;
+      border-radius: 14px 14px 4px 4px;
+    }
+    .dpad .left {
+      grid-column: 1;
+      grid-row: 2;
+      border-radius: 14px 4px 4px 14px;
+    }
+    .dpad .right {
+      grid-column: 3;
+      grid-row: 2;
+      border-radius: 4px 14px 14px 4px;
+    }
+    .dpad .down {
+      grid-column: 2;
+      grid-row: 3;
+      border-radius: 4px 4px 12px 12px;
+    }
+    .dpad-center {
+      grid-column: 2;
+      grid-row: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+    }
+    .dpad-pivot {
+      width: 14px;
+      height: 14px;
+      background: radial-gradient(circle, #38bdf8 0%, #0f172a 75%);
+      border-radius: 50%;
+      opacity: 0.7;
     }
   </style>
 </head>
@@ -434,11 +508,20 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       <button onclick="sendControl('pause')">Pausar</button>
       <button onclick="sendControl('restart')">Reiniciar</button>
     </div>
-    <div class="dpad">
-      <button class="up" onclick="sendDir('up')">▲</button>
-      <button class="left" onclick="sendDir('left')">◄</button>
-      <button class="right" onclick="sendDir('right')">▼</button>
-      <button class="down" onclick="sendDir('down')">▼</button>
+    <div class="dpad" aria-label="Controles direcionais">
+      <button class="dbtn up" id="btnUp" aria-label="Cima">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 4l-9 11h18z"/></svg>
+      </button>
+      <button class="dbtn left" id="btnLeft" aria-label="Esquerda">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M4 12l11-9v18z"/></svg>
+      </button>
+      <div class="dpad-center"><div class="dpad-pivot"></div></div>
+      <button class="dbtn right" id="btnRight" aria-label="Direita">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M20 12l-11 9V3z"/></svg>
+      </button>
+      <button class="dbtn down" id="btnDown" aria-label="Baixo">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 20l9-11H3z"/></svg>
+      </button>
     </div>
   </div>
 
@@ -463,6 +546,29 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     function sendDir(dir)   { if(ws && ws.readyState === WebSocket.OPEN) ws.send('dir:' + dir); }
     function sendControl(a) { if(ws && ws.readyState === WebSocket.OPEN) ws.send('action:' + a); }
+
+    function bindDpad() {
+      const dirs = [
+        { id: 'btnUp', dir: 'up' },
+        { id: 'btnLeft', dir: 'left' },
+        { id: 'btnRight', dir: 'right' },
+        { id: 'btnDown', dir: 'down' }
+      ];
+      dirs.forEach(item => {
+        const el = document.getElementById(item.id);
+        if (!el) return;
+        const trigger = (e) => {
+          e.preventDefault();
+          el.classList.add('active');
+          sendDir(item.dir);
+          setTimeout(() => el.classList.remove('active'), 120);
+        };
+        el.addEventListener('pointerdown', trigger);
+        el.addEventListener('click', (e) => {
+          if (e.pointerType === 'mouse') { trigger(e); }
+        });
+      });
+    }
 
     document.addEventListener('keydown', (e) => {
       const keys = { ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down', ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right' };
@@ -655,6 +761,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     }).catch(()=>{});
 
     initWebSocket();
+    bindDpad();
   </script>
 </body>
 </html>
@@ -664,7 +771,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 // WEBSOCKET E HANDLERS HTTP
 // ============================================================================
 void handleRoot() {
-  server.send(200, "text/html", HTML_PAGE);
+  server.send_P(200, "text/html", HTML_PAGE);
 }
 
 void handleBg() {
@@ -672,26 +779,34 @@ void handleBg() {
 }
 
 void broadcastGameState() {
-  String json;
-  json.reserve(1024);
-  json = "{";
-  json += "\"score\":" + String(score) + ",";
-  json += "\"bestScore\":" + String(bestScore) + ",";
-  json += "\"gameRunning\":" + String(gameRunning ? "true" : "false") + ",";
-  json += "\"gamePaused\":" + String(gamePaused ? "true" : "false") + ",";
-  json += "\"gameOver\":" + String(gameOver ? "true" : "false") + ",";
-  json += "\"food\":{\"x\":" + String(food.x) + ",\"y\":" + String(food.y) + "},";
-  json += "\"snake\":[";
-
-  for (int i = 0; i < snakeLength; i++) {
-    if (i > 0) json += ",";
-    char buffer[64];
-    snprintf(buffer, sizeof(buffer), "{\"x\":%d,\"y\":%d}", snake[i].x, snake[i].y);
-    json += buffer;
+  // Otimização: Evitar uso da classe String para poupar memória e CPU.
+  // Calcula o tamanho exato necessário: ~150 bytes de cabeçalho + max 16 bytes por parte da cobra
+  size_t maxLen = 150 + (snakeLength * 16);
+  char* json = (char*) malloc(maxLen);
+  
+  if (!json) {
+    Serial.println("Erro: Memoria insuficiente para gerar o JSON");
+    return;
   }
 
-  json += "]}";
+  int len = snprintf(json, maxLen, 
+    "{\"score\":%d,\"bestScore\":%d,\"gameRunning\":%s,\"gamePaused\":%s,\"gameOver\":%s,\"food\":{\"x\":%d,\"y\":%d},\"snake\":[",
+    score, bestScore, 
+    gameRunning ? "true" : "false", 
+    gamePaused ? "true" : "false", 
+    gameOver ? "true" : "false", 
+    food.x, food.y);
+
+  for (int i = 0; i < snakeLength; i++) {
+    len += snprintf(json + len, maxLen - len, 
+      "%s{\"x\":%d,\"y\":%d}", 
+      (i > 0) ? "," : "", snake[i].x, snake[i].y);
+  }
+
+  snprintf(json + len, maxLen - len, "]}");
+  
   webSocket.broadcastTXT(json);
+  free(json);
 }
 
 void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
@@ -720,7 +835,7 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length
 // ============================================================================
 void setup() {
   Serial.begin(115200);
-  delay(1000);
+  delay(500);
 
   Serial.println("\n--- Iniciando Snake para ESP32-C3 ---");
 
