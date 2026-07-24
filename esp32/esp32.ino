@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <WebSocketsServer.h>
 #include <Adafruit_NeoPixel.h>
 
 // ============================================================================
@@ -23,7 +24,16 @@ const char* WIFI_PASSWORD = "SENHA_DO_SEU_WIFI";
 const char* AP_SSID       = "Snake_ESP32_C3";
 const char* AP_PASSWORD   = "12345678";
 
+// ============================================================================
+// CONFIGURAÇÃO DO PLANO DE FUNDO
+// ============================================================================
+// Cole sua string base64 ou url('data:image...') entre os parênteses abaixo:
+// Deixe vazio para usar a cor de fundo padrão. Padrão: 
+const char BACKGROUND_BASE64[] PROGMEM = R"rawliteral()rawliteral";
+
+
 WebServer server(80);
+WebSocketsServer webSocket = WebSocketsServer(81);
 
 // ============================================================================
 // PINOS DOS BOTÕES FÍSICOS (OPCIONAIS)
@@ -88,6 +98,8 @@ void ledGameOver() { setBuiltinLed(255, 0, 0); }    // Vermelho: Game Over
 // ============================================================================
 // LÓGICA DO JOGO
 // ============================================================================
+void broadcastGameState();
+
 bool samePoint(Point a, Point b) {
   return a.x == b.x && a.y == b.y;
 }
@@ -149,6 +161,7 @@ void resetGame() {
 
   spawnFood();
   ledReady();
+  broadcastGameState();
 }
 
 void startGame() {
@@ -156,6 +169,7 @@ void startGame() {
   gameRunning = true;
   gamePaused = false;
   ledPlaying();
+  broadcastGameState();
 }
 
 void pauseGame() {
@@ -167,6 +181,7 @@ void pauseGame() {
     ledPlaying();
     lastStepMs = millis();
   }
+  broadcastGameState();
 }
 
 void setDirection(Direction next) {
@@ -187,6 +202,7 @@ void finishGame() {
   gameOver = true;
   if (score > bestScore) bestScore = score;
   ledGameOver();
+  broadcastGameState();
 }
 
 bool hitSelf(Point next, bool ateFood) {
@@ -232,6 +248,7 @@ void updateGame() {
   snake[0] = next;
 
   if (ateFood) spawnFood();
+  broadcastGameState();
 }
 
 void readPhysicalButtons() {
@@ -390,92 +407,239 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
   </div>
 
   <script>
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
-    const BOARD_SIZE = 24;
-    const CELL_SIZE = canvas.width / BOARD_SIZE;
+    const canvas  = document.getElementById('canvas');
+    const ctx     = canvas.getContext('2d');
+    const BOARD   = 24;
+    const CS      = canvas.width / BOARD;
+    const wsDot   = document.getElementById('wsDot');
+    const wsLabel = document.getElementById('wsLabel');
 
-    function sendDir(dir) { fetch('/input?dir=' + dir); }
-    function sendControl(action) { fetch('/control?action=' + action); }
+    let foodPhase = 0;
+    let animFrame;
+    let ws;
+    let lastState = null;
+
+    function initWebSocket() {
+      ws = new WebSocket('ws://' + location.hostname + ':81/');
+      ws.onopen    = () => { wsDot.classList.add('connected'); wsLabel.textContent = 'CONECTADO'; };
+      ws.onclose   = () => { wsDot.classList.remove('connected'); wsLabel.textContent = 'RECONECTANDO...'; setTimeout(initWebSocket, 2000); };
+      ws.onmessage = (event) => { lastState = JSON.parse(event.data); renderState(lastState); };
+    }
+
+    function sendDir(dir)   { if(ws && ws.readyState === WebSocket.OPEN) ws.send('dir:' + dir); }
+    function sendControl(a) { if(ws && ws.readyState === WebSocket.OPEN) ws.send('action:' + a); }
 
     document.addEventListener('keydown', (e) => {
-      const keys = {
-        ArrowUp: 'up', KeyW: 'up',
-        ArrowDown: 'down', KeyS: 'down',
-        ArrowLeft: 'left', KeyA: 'left',
-        ArrowRight: 'right', KeyD: 'right'
-      };
-      if (keys[e.code]) sendDir(keys[e.code]);
-      if (e.code === 'Space') sendControl('start');
-      if (e.code === 'KeyP') sendControl('pause');
-      if (e.code === 'KeyR') sendControl('restart');
+      const keys = { ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down', ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right' };
+      if (keys[e.code]) { e.preventDefault(); sendDir(keys[e.code]); }
+      if (e.code === 'Space') { e.preventDefault(); sendControl('start'); }
+      if (e.code === 'KeyP')  sendControl('pause');
+      if (e.code === 'KeyR')  sendControl('restart');
     });
 
-   async function pollState() {
-      try {
-        const res = await fetch('/state');
-        const data = await res.json();
-        document.getElementById('score').innerText = data.score;
-        document.getElementById('best').innerText = data.bestScore;
+    function renderState(data) {
+      document.getElementById('score').textContent = data.score;
+      document.getElementById('best').textContent  = data.bestScore;
+      const overlay   = document.getElementById('overlay');
+      const isDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      if (data.gameOver) {
+        overlay.classList.remove('hidden');
+        document.getElementById('ovTitle').textContent = 'GAME OVER';
+        document.getElementById('ovSub').textContent   = 'Pontuacao final: ' + data.score;
+      } else if (data.gamePaused) {
+        overlay.classList.remove('hidden');
+        document.getElementById('ovTitle').textContent = 'PAUSADO';
+        document.getElementById('ovSub').textContent   = isDesktop ? 'Pressione P ou clique em Pausar para continuar' : 'Toque em Pausar para continuar';
+      } else if (!data.gameRunning) {
+        overlay.classList.remove('hidden');
+        document.getElementById('ovTitle').textContent = 'SNAKE';
+        document.getElementById('ovSub').textContent   = isDesktop ? 'Setas/WASD: Mover | Espaco: Iniciar | P: Pausar | R: Reiniciar' : 'Use as setas na tela e os botoes abaixo para jogar';
+      } else {
+        overlay.classList.add('hidden');
+      }
+      drawBoard(data);
+    }
 
-        const overlay = document.getElementById('overlay');
-        const isDesktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    function drawBoard(data) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        if (data.gameOver) {
-          overlay.classList.remove('hidden');
-          document.getElementById('ovTitle').innerText = 'Fim de Jogo!';
-          document.getElementById('ovSub').innerText = 'Pontuação final: ' + data.score;
-        } else if (data.gamePaused) {
-          overlay.classList.remove('hidden');
-          document.getElementById('ovTitle').innerText = 'Pausado';
-          document.getElementById('ovSub').innerText = isDesktop 
-            ? 'Pressione P ou clique em Pausar para continuar' 
-            : 'Clique em Pausar para continuar';
-        } else if (!data.gameRunning) {
-          overlay.classList.remove('hidden');
-          document.getElementById('ovTitle').innerText = 'Pronto?';
-          
-          // AQUI ESTÁ O SEU IF:
-          if (isDesktop) {
-            document.getElementById('ovSub').innerText = 'Use as setas ou WASD para mover | Espaço para iniciar';
-          } else {
-            document.getElementById('ovSub').innerText = 'Clique em Iniciar para jogar';
-          }
+      // Fundo semi-transparente para preservar a imagem de fundo
+      ctx.fillStyle = 'rgba(2, 9, 23, 0.72)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        } else {
-          overlay.classList.add('hidden');
+      // ── GRADE DETALHADA ──────────────────────────────────────────────────────
+      // Linhas de grade
+      ctx.lineWidth = 0.4;
+      for (let i = 0; i <= BOARD; i++) {
+        const alpha = (i % 4 === 0) ? 0.10 : 0.035;
+        ctx.strokeStyle = `rgba(56,189,248,${alpha})`;
+        ctx.beginPath(); ctx.moveTo(i*CS, 0); ctx.lineTo(i*CS, canvas.height); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i*CS); ctx.lineTo(canvas.width, i*CS); ctx.stroke();
+      }
+      // Pontos brilhantes nas intersecções
+      for (let r = 0; r <= BOARD; r++) {
+        for (let c = 0; c <= BOARD; c++) {
+          const major = (r % 4 === 0 && c % 4 === 0);
+          ctx.fillStyle = major ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.05)';
+          ctx.beginPath();
+          ctx.arc(c*CS, r*CS, major ? 1.4 : 0.7, 0, Math.PI*2);
+          ctx.fill();
         }
+      }
 
-        ctx.fillStyle = '#020617';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // ── COMIDA — brilho pulsante neon ────────────────────────────────────────
+      foodPhase = (foodPhase + 0.07) % (Math.PI * 2);
+      const pulse = Math.sin(foodPhase);
+      const fx = (data.food.x + 0.5) * CS;
+      const fy = (data.food.y + 0.5) * CS;
+      const fr = CS * 0.35 + pulse * 1.2;
+      ctx.save();
+      // Aura externa
+      ctx.shadowColor = '#ff2d55'; ctx.shadowBlur = 18 + 8*pulse;
+      // Corpo da comida
+      ctx.fillStyle = `hsl(${345 + 10*pulse}, 100%, 60%)`;
+      ctx.beginPath(); ctx.arc(fx, fy, fr, 0, Math.PI*2); ctx.fill();
+      // Destaque brilhante
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,200,200,0.5)';
+      ctx.beginPath(); ctx.arc(fx - fr*0.3, fy - fr*0.3, fr*0.3, 0, Math.PI*2); ctx.fill();
+      // Miolo branco
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.beginPath(); ctx.arc(fx - fr*0.15, fy - fr*0.15, fr*0.18, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
 
-        // Desenha Comida
-        ctx.fillStyle = '#ef4444';
+      // ── COBRA ────────────────────────────────────────────────────────────────
+      if (data.snake.length === 0) { cancelAnimationFrame(animFrame); animFrame = requestAnimationFrame(() => { if (lastState) drawBoard(lastState); }); return; }
+
+      // Inferir direção da cabeça comparando os dois primeiros segmentos
+      const head = data.snake[0];
+      const neck = data.snake.length > 1 ? data.snake[1] : { x: head.x - 1, y: head.y };
+      const dx = head.x - neck.x;
+      const dy = head.y - neck.y;
+      const angle = Math.atan2(dy, dx); // radians: direção de movimento
+
+      // CORPO — do rabo até o pescoço (ordem reversa para cabeça ficar por cima)
+      for (let i = data.snake.length - 1; i >= 1; i--) {
+        const pt  = data.snake[i];
+        const px  = pt.x * CS + 1;
+        const py  = pt.y * CS + 1;
+        const w   = CS - 2;
+        const t   = 1 - i / data.snake.length;          // 0 (rabo) → 1 (pescoço)
+        const rad = w * (0.25 + 0.12 * t);               // mais redondo perto da cabeça
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(56,189,248,0.45)';
+        ctx.shadowBlur  = 4 + 5 * t;
+
+        // Gradiente por segmento: pescoço mais claro, rabo mais escuro
+        const g = ctx.createLinearGradient(px, py, px + w, py + w);
+        g.addColorStop(0, `rgba(${7 + 30*t}, ${80 + 80*t}, ${180 + 20*t}, 0.95)`);
+        g.addColorStop(1, `rgba(${2 + 10*t}, ${50 + 60*t}, ${140 + 20*t}, 0.8)`);
+        ctx.fillStyle = g;
+
         ctx.beginPath();
-        ctx.arc((data.food.x + 0.5) * CELL_SIZE, (data.food.y + 0.5) * CELL_SIZE, CELL_SIZE * 0.4, 0, Math.PI * 2);
+        if (ctx.roundRect) { ctx.roundRect(px, py, w, w, rad); } else { ctx.rect(px, py, w, w); }
         ctx.fill();
 
-        // Desenha Cobra
-        data.snake.forEach((pt, i) => {
-          ctx.fillStyle = i === 0 ? '#38bdf8' : '#0284c7';
-          ctx.fillRect(pt.x * CELL_SIZE + 1, pt.y * CELL_SIZE + 1, CELL_SIZE - 2, CELL_SIZE - 2);
-        });
-      } catch (err) {}
+        // Escama: linha de divisão sutil no centro do segmento
+        ctx.strokeStyle = `rgba(56,189,248,${0.06 + 0.08*t})`;
+        ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.moveTo(px + w*0.5, py + w*0.15); ctx.lineTo(px + w*0.5, py + w*0.85); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px + w*0.15, py + w*0.5); ctx.lineTo(px + w*0.85, py + w*0.5); ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // CABEÇA — forma orientada + olhos + língua
+      const hx  = head.x * CS;
+      const hy  = head.y * CS;
+      const hw  = CS;
+
+      ctx.save();
+      ctx.translate(hx + hw/2, hy + hw/2);
+      ctx.rotate(angle);
+
+      // Corpo da cabeça — retângulo levemente trapezoidal (mais largo na frente)
+      ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 18;
+      const hg = ctx.createLinearGradient(-hw/2, -hw/2, hw/2, hw/2);
+      hg.addColorStop(0, '#7de8ff');
+      hg.addColorStop(0.5, '#38bdf8');
+      hg.addColorStop(1, '#0284c7');
+      ctx.fillStyle = hg;
+      const hr = hw * 0.38;
+      ctx.beginPath();
+      if (ctx.roundRect) { ctx.roundRect(-hw/2 + 1, -hw/2 + 1, hw - 2, hw - 2, [hr*0.6, hr, hr, hr*0.6]); }
+      else { ctx.rect(-hw/2 + 1, -hw/2 + 1, hw - 2, hw - 2); }
+      ctx.fill();
+
+      // "Focinho" — ponta arredondada levemente mais à frente
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#a5f3fc';
+      ctx.beginPath(); ctx.ellipse(hw/2 - hw*0.12, 0, hw*0.18, hw*0.26, 0, 0, Math.PI*2); ctx.fill();
+
+      // Olhos — posicionados na parte frontal da cabeça
+      ctx.shadowBlur = 10; ctx.shadowColor = '#fff';
+      ctx.fillStyle = '#ffffff';
+      [[-1, -0.25], [-1, 0.25]].forEach(([ex, ey]) => {
+        const eyeX = hw * ex * 0.12;
+        const eyeY = hw * ey;
+        ctx.beginPath(); ctx.arc(eyeX, eyeY, hw * 0.13, 0, Math.PI*2); ctx.fill();
+        // Pupila
+        ctx.fillStyle = '#0a0a1a'; ctx.shadowBlur = 0;
+        ctx.beginPath(); ctx.arc(eyeX + hw*0.02, eyeY, hw*0.07, 0, Math.PI*2); ctx.fill();
+        // Brilho da pupila
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.beginPath(); ctx.arc(eyeX, eyeY - hw*0.04, hw*0.03, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 10;
+      });
+
+      // Língua bifurcada — pisca com foodPhase
+      if (Math.sin(foodPhase * 3) > -0.3) {
+        ctx.shadowColor = '#e040fb'; ctx.shadowBlur = 8;
+        ctx.strokeStyle = '#f0abfc'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+        const tongueBase = hw/2 - hw*0.04;
+        const tongueLen  = hw * 0.28;
+        ctx.beginPath(); ctx.moveTo(tongueBase, 0); ctx.lineTo(tongueBase + tongueLen*0.6, 0); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tongueBase + tongueLen*0.6, 0); ctx.lineTo(tongueBase + tongueLen, -hw*0.12); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tongueBase + tongueLen*0.6, 0); ctx.lineTo(tongueBase + tongueLen, hw*0.12); ctx.stroke();
+      }
+
+      ctx.restore();
+
+      cancelAnimationFrame(animFrame);
+      animFrame = requestAnimationFrame(() => { if (lastState) drawBoard(lastState); });
     }
-    setInterval(pollState, 100);
+
+    // Aplica imagem de fundo ao board-container via /bg
+    fetch('/bg').then(r => r.text()).then(bg => {
+      bg = bg.trim();
+      if (bg.length > 10) {
+        if (!bg.startsWith('url')) bg = `url("${bg}")`;
+        const bc = document.querySelector('.board-container');
+        bc.style.backgroundImage    = bg;
+        bc.style.backgroundSize     = 'cover';
+        bc.style.backgroundPosition = 'center';
+      }
+    }).catch(()=>{});
+
+    initWebSocket();
   </script>
 </body>
 </html>
 )rawliteral";
 
 // ============================================================================
-// HANDLERS HTTP DO SERVIDOR WEB
+// WEBSOCKET E HANDLERS HTTP
 // ============================================================================
 void handleRoot() {
   server.send(200, "text/html", HTML_PAGE);
 }
 
-void handleState() {
+void handleBg() {
+  server.send_P(200, "text/plain", BACKGROUND_BASE64);
+}
+
+void broadcastGameState() {
   String json = "{";
   json += "\"score\":" + String(score) + ",";
   json += "\"bestScore\":" + String(bestScore) + ",";
@@ -491,24 +655,28 @@ void handleState() {
   }
 
   json += "]}";
-  server.send(200, "application/json", json);
+  webSocket.broadcastTXT(json);
 }
 
-void handleInput() {
-  String dir = server.arg("dir");
-  if (dir == "up") setDirection(DIR_UP);
-  else if (dir == "down") setDirection(DIR_DOWN);
-  else if (dir == "left") setDirection(DIR_LEFT);
-  else if (dir == "right") setDirection(DIR_RIGHT);
-  server.send(200, "text/plain", "ok");
-}
-
-void handleControl() {
-  String action = server.arg("action");
-  if (action == "start") startGame();
-  else if (action == "pause") pauseGame();
-  else if (action == "restart") { resetGame(); startGame(); }
-  server.send(200, "text/plain", "ok");
+void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
+  if (type == WStype_TEXT) {
+    String text = (char*)payload;
+    if (text.startsWith("dir:")) {
+      String dir = text.substring(4);
+      if (dir == "up") setDirection(DIR_UP);
+      else if (dir == "down") setDirection(DIR_DOWN);
+      else if (dir == "left") setDirection(DIR_LEFT);
+      else if (dir == "right") setDirection(DIR_RIGHT);
+    } else if (text.startsWith("action:")) {
+      String action = text.substring(7);
+      if (action == "start") startGame();
+      else if (action == "pause") pauseGame();
+      else if (action == "restart") { resetGame(); startGame(); }
+    }
+  } else if (type == WStype_CONNECTED) {
+    // Ao conectar, envia o estado inicial pro cliente
+    broadcastGameState();
+  }
 }
 
 // ============================================================================
@@ -538,12 +706,14 @@ void setup() {
 
   // Configuração das rotas HTTP
   server.on("/", handleRoot);
-  server.on("/state", handleState);
-  server.on("/input", handleInput);
-  server.on("/control", handleControl);
+  server.on("/bg", handleBg);
   server.begin();
 
-  Serial.println("Servidor HTTP iniciado.");
+  // Configuração do WebSocket
+  webSocket.begin();
+  webSocket.onEvent(webSocketEvent);
+
+  Serial.println("Servidor HTTP e WebSocket iniciados.");
   printAccessLinks();
 }
 
@@ -552,6 +722,7 @@ void setup() {
 // ============================================================================
 void loop() {
   server.handleClient();
+  webSocket.loop();
   readPhysicalButtons();
   updateGame();
 
