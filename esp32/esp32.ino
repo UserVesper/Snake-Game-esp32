@@ -2,16 +2,11 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
-#include <Adafruit_NeoPixel.h>
 
 // ============================================================================
-// CONFIGURAÇÃO DO LED NEOPIXEL (Mesma estrutura da aula2.cpp)
+// CONFIGURAÇÃO DO LED (GPIO 8)
 // ============================================================================
-#define PINO_LED      8   // Pino do LED RGB Built-in do ESP32-C3 Super Mini
-#define NUMERO_LEDS   1   // 1 LED integrado na placa
-
-// Instancia a biblioteca Adafruit NeoPixel
-Adafruit_NeoPixel led(NUMERO_LEDS, PINO_LED, NEO_GRB + NEO_KHZ800);
+#define PINO_LED      8   // Pino do LED Built-in do ESP32-C3 Super Mini (ativo em LOW)
 
 // ============================================================================
 // CONFIGURAÇÃO DO WI-FI
@@ -83,17 +78,58 @@ unsigned long lastButtonReadMs = 0;
 unsigned long lastLinkPrintMs  = 0;
 
 // ============================================================================
-// CONTROLE DO LED STATUS (NEOPIXEL)
+// CONTROLE DO LED STATUS (GPIO 8)
 // ============================================================================
-void setBuiltinLed(uint8_t red, uint8_t green, uint8_t blue) {
-  led.setPixelColor(0, led.Color(red, green, blue));
-  led.show();
+enum LedPattern {
+  LED_OFF,
+  LED_ON,
+  LED_SLOW_BLINK,
+  LED_FAST_BLINK
+};
+
+LedPattern currentLedPattern = LED_ON;
+unsigned long lastLedToggleMs = 0;
+unsigned long patternStartMs = 0;
+bool ledState = false;
+
+void setLedPattern(LedPattern pattern) {
+  currentLedPattern = pattern;
+  patternStartMs = millis();
+  if (pattern == LED_OFF) {
+    digitalWrite(PINO_LED, HIGH); // Ativo em LOW: HIGH desliga o LED
+  } else if (pattern == LED_ON) {
+    digitalWrite(PINO_LED, LOW);  // Ativo em LOW: LOW liga o LED
+  }
 }
 
-void ledReady()    { setBuiltinLed(0, 60, 255); }    // Azul / Ciano: Pronto
-void ledPlaying()  { setBuiltinLed(0, 180, 70); }   // Verde: Jogando
-void ledPaused()   { setBuiltinLed(255, 160, 0); }  // Amarelo: Pausado
-void ledGameOver() { setBuiltinLed(255, 0, 0); }    // Vermelho: Game Over
+void ledReady()    { setLedPattern(LED_ON); }          // Pronto: Aceso fixo
+void ledPlaying()  { setLedPattern(LED_OFF); }         // Jogando: Apagado (para não distrair)
+void ledPaused()   { setLedPattern(LED_SLOW_BLINK); }  // Pausado: Piscando lento
+void ledGameOver() { setLedPattern(LED_FAST_BLINK); }  // Game Over: Piscando rápido
+
+void updateLed() {
+  unsigned long now = millis();
+
+  // Limite de 3 segundos para o pisca de Game Over
+  if (currentLedPattern == LED_FAST_BLINK) {
+    if (now - patternStartMs >= 3000) {
+      setLedPattern(LED_OFF);
+      return;
+    }
+  }
+
+  if (currentLedPattern == LED_OFF || currentLedPattern == LED_ON) {
+    return;
+  }
+  
+  unsigned long interval = (currentLedPattern == LED_FAST_BLINK) ? 150 : 500;
+  
+  if (now - lastLedToggleMs >= interval) {
+    lastLedToggleMs = now;
+    ledState = !ledState;
+    digitalWrite(PINO_LED, ledState ? LOW : HIGH);
+  }
+}
 
 // ============================================================================
 // LÓGICA DO JOGO
@@ -415,7 +451,6 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     const wsLabel = document.getElementById('wsLabel');
 
     let foodPhase = 0;
-    let animFrame;
     let ws;
     let lastState = null;
 
@@ -509,7 +544,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       ctx.restore();
 
       // ── COBRA ────────────────────────────────────────────────────────────────
-      if (data.snake.length === 0) { cancelAnimationFrame(animFrame); animFrame = requestAnimationFrame(() => { if (lastState) drawBoard(lastState); }); return; }
+      if (data.snake.length === 0) { return; }
 
       // Inferir direção da cabeça comparando os dois primeiros segmentos
       const head = data.snake[0];
@@ -605,9 +640,6 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       }
 
       ctx.restore();
-
-      cancelAnimationFrame(animFrame);
-      animFrame = requestAnimationFrame(() => { if (lastState) drawBoard(lastState); });
     }
 
     // Aplica imagem de fundo ao board-container via /bg
@@ -640,7 +672,9 @@ void handleBg() {
 }
 
 void broadcastGameState() {
-  String json = "{";
+  String json;
+  json.reserve(1024);
+  json = "{";
   json += "\"score\":" + String(score) + ",";
   json += "\"bestScore\":" + String(bestScore) + ",";
   json += "\"gameRunning\":" + String(gameRunning ? "true" : "false") + ",";
@@ -651,7 +685,9 @@ void broadcastGameState() {
 
   for (int i = 0; i < snakeLength; i++) {
     if (i > 0) json += ",";
-    json += "{\"x\":" + String(snake[i].x) + ",\"y\":" + String(snake[i].y) + "}";
+    char buffer[64];
+    snprintf(buffer, sizeof(buffer), "{\"x\":%d,\"y\":%d}", snake[i].x, snake[i].y);
+    json += buffer;
   }
 
   json += "]}";
@@ -694,15 +730,17 @@ void setup() {
   pinMode(BUTTON_LEFT_PIN, INPUT_PULLUP);
   pinMode(BUTTON_RIGHT_PIN, INPUT_PULLUP);
 
-  // Inicialização do LED NeoPixel (Pino 8)
-  led.begin();
-  led.setBrightness(50);
+  // Inicialização do LED (Pino 8)
+  pinMode(PINO_LED, OUTPUT);
   ledReady();
 
   randomSeed(static_cast<uint32_t>(esp_random()));
   resetGame();
 
   connectToWiFiOrStartAP();
+
+  // Desativa a economia de energia do Wi-Fi para evitar picos de latência (travadinhas)
+  WiFi.setSleep(false);
 
   // Configuração das rotas HTTP
   server.on("/", handleRoot);
@@ -725,10 +763,5 @@ void loop() {
   webSocket.loop();
   readPhysicalButtons();
   updateGame();
-
-  unsigned long now = millis();
-  if (now - lastLinkPrintMs >= 10000) {
-    lastLinkPrintMs = now;
-    printAccessLinks();
-  }
+  updateLed();
 }
