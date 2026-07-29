@@ -1,21 +1,8 @@
 # Relatório da Semana 1 — Snake Game para ESP32-C3
 
-| Campo | Informação |
-|---|---|
-| Instituição | `[preencher]` |
-| Disciplina | `[preencher]` |
-| Docente | `[preencher]` |
-| Equipe e matrículas | `[preencher]` |
-| Projeto | Snake Game para ESP32-C3 |
-| Repositório | <https://github.com/UserVesper/Snake-Game-esp32> |
-| Versão da entrega | `v0.1.0` |
-| Data | `[preencher]` |
-
 ## Resumo
 
-Este relatório apresenta a motivação, os requisitos e a arquitetura do Snake Game embarcado, refinando as decisões registradas em relatórios anteriores à luz do código disponível no repositório. A proposta inicial considerava uma Raspberry Pi 3B, aplicação C++, sensores analógicos conectados por MCP3008, botões tratados por interrupção, feedback com LED RGB e servo e um bot baseado em BFS ou A*. A implementação atual migrou o alvo para ESP32-C3 e entrega o núcleo jogável, servidor HTTP, WebSocket, interface web, controles remotos e botões direcionais. Os demais recursos permanecem como evolução arquitetural. A distinção explícita entre proposta, implementação e trabalho futuro evita afirmar como concluído aquilo que ainda precisa ser desenvolvido ou validado.
-
-**Palavras-chave:** ESP32-C3; sistemas embarcados; Snake; WebSocket; tempo real; C++.
+Este relatório apresenta a motivação, os requisitos e a arquitetura do Snake Game embarcado, refinando as decisões registradas em relatórios anteriores. A proposta inicial considerava uma Raspberry Pi 3B, aplicação C++, sensores analógicos conectados por MCP3008, botões tratados por interrupção, feedback com LED RGB e servo e um bot baseado em BFS ou A*. A implementação atual migrou o alvo para ESP32-C3 e entrega o núcleo jogável, servidor HTTP, WebSocket, interface web, controles remotos e botões direcionais. Para as próximas semanas, está planejada uma arquitetura híbrida: os controles direcionais principais — tanto na configuração com quatro botões quanto na alternativa com um joystick — serão prototipados em uma Raspberry Pi 3B com aproveitamento da estrutura do kit Freenove para Raspberry Pi. O ESP32-C3 continuará responsável pela lógica e pelo estado oficial do jogo, além de receber e executar eventuais controles de estado ligados a ele, como o reset. Os demais recursos permanecem como evolução arquitetural. A distinção explícita entre proposta, implementação e trabalho futuro evita afirmar como concluído aquilo que ainda precisa ser desenvolvido ou validado.
 
 ## 1. Introdução e motivação
 
@@ -44,6 +31,7 @@ Desenvolver um jogo Snake em C++ para uma plataforma embarcada, com controle hí
 9. Criar um modo automático com BFS ou A* para buscar a comida sem colidir.
 10. Separar processamento temporalmente crítico das tarefas de rede e interface.
 11. Documentar requisitos, arquitetura, testes, riscos e processo de entrega.
+12. Integrar, nas próximas semanas, uma Raspberry Pi 3B como unidade de aquisição dos comandos direcionais, avaliando quatro botões e um joystick do kit Freenove, sem transferir para ela a lógica nem o estado oficial mantidos pelo ESP32-C3.
 
 ## 3. Evolução da proposta
 
@@ -76,7 +64,16 @@ O repositório adotou o ESP32-C3 como plataforma principal. Essa mudança preser
 
 O ADC interno torna desnecessário o MCP3008 no cenário básico, reduzindo componentes e conexões. Entretanto, os pinos ADC, faixa de tensão, atenuação e compatibilidade com Wi-Fi devem ser validados para a placa específica. Um ADC externo continua sendo alternativa se forem necessários mais canais, melhor linearidade ou isolamento das limitações do conversor interno.
 
-### 3.3 Estado real da implementação
+### 3.3 Arquitetura híbrida planejada para as próximas semanas
+
+A próxima etapa prevê reintroduzir a Raspberry Pi 3B com uma função delimitada: adquirir os comandos direcionais do jogador. Serão prototipadas duas opções de controle principal, aproveitando a estrutura e os componentes do kit Freenove para Raspberry Pi:
+
+- quatro botões digitais, um para cada direção;
+- um joystick, convertido em comandos discretos de cima, baixo, esquerda e direita.
+
+Em ambas as opções, a Raspberry Pi deverá normalizar a entrada e encaminhar apenas o comando direcional ao ESP32-C3 por uma interface entre as placas que ainda será definida e validada. Isso não representa a migração do jogo de volta para a Raspberry Pi: o `Game Engine`, as regras, as colisões, a pontuação e o estado autoritativo continuarão designados e executados no ESP32-C3. Eventuais botões que alterem o estado da partida, como reset e, se adicionados, iniciar ou pausar, também permanecerão associados ao ESP32-C3. Essa separação permite experimentar as duas formas de controle do kit Freenove sem criar duas autoridades sobre a partida.
+
+### 3.4 Estado real da implementação
 
 O firmware atual usa um único `loop()` cooperativo. Ele atende HTTP, processa WebSocket, lê quatro botões por polling, atualiza a partida, controla o LED e executa `delay(5)` para ceder CPU às tarefas internas do ESP32. Esse desenho é funcional para o protótipo, mas ainda não corresponde à separação por tarefas e interrupções prevista na arquitetura-alvo.
 
@@ -96,6 +93,7 @@ Também existem duas referências de software:
 - HTTP, WebSocket e Access Point de contingência;
 - LED simples de estado;
 - protótipos web e desktop;
+- bot BFS/A*;
 - documentação e preparação da Release `v0.1.0`.
 
 ### 4.2 Fora da linha de base atual
@@ -105,10 +103,11 @@ Também existem duas referências de software:
 - botão físico dedicado de iniciar/reset;
 - interrupções de hardware para os botões;
 - armadilhas e obstáculos;
-- bot BFS/A*;
 - autenticação e TLS;
 - partidas independentes por cliente;
 - persistência do recorde no firmware.
+- integração híbrida entre Raspberry Pi 3B e ESP32-C3;
+- controles direcionais por quatro botões ou por joystick conectados à Raspberry Pi 3B.
 
 ### 4.3 Partes interessadas
 
@@ -145,11 +144,12 @@ Prioridades: `M` obrigatório, `S` desejável e `C` evolução. O estado `Implem
 | RF6 | S | Ajustar a velocidade com potenciômetro. | ADC de 0 a 4095 é mapeado para 50–500 ms, faixa proposta anteriormente, sem saltos instáveis. | Planejado |
 | RF7 | S | Alternar automaticamente o modo escuro por LDR. | Tema muda ao cruzar limiar com histerese, sem oscilar próximo ao limite. | Planejado |
 | RF8 | S | Adicionar armadilhas conforme a dificuldade. | Obstáculos não nascem sobre cobra/comida e colisão encerra a partida. | Planejado |
-| RF9 | C | Oferecer bot BFS ou A*. | Bot alcança comida evitando parede, corpo e obstáculos quando existe caminho. | Planejado |
+| RF9 | C | Oferecer bot BFS ou A*. | Bot alcança comida evitando parede, corpo e obstáculos quando existe caminho. | Implementado |
 | RF10 | M | Servir a aplicação e sincronizar clientes em rede local. | `/` responde por HTTP e a porta 81 troca comandos e estados. | Implementado |
 | RF11 | M | Conectar a Wi-Fi de 2,4 GHz ou criar Access Point de contingência. | Após 20 s sem conexão, AP e IP são informados na Serial. | Implementado |
 | RF12 | M | Ressincronizar clientes novos ou reconectados. | Conexão ou comando `sync` recebe um estado completo válido. | Implementado |
 | RF13 | S | Persistir recorde e parâmetros após reinicialização. | Valores permanecem após desligar e religar a placa. | Planejado |
+| RF14 | S | Receber no ESP32-C3 os comandos direcionais adquiridos por uma Raspberry Pi 3B. | As configurações com quatro botões e com um joystick do kit Freenove produzem os mesmos eventos direcionais; o ESP32-C3 permanece como autoridade da partida e executa localmente controles de estado, como reset. | Planejado para as próximas semanas |
 
 ### 5.3 Requisitos não funcionais refinados
 
@@ -191,32 +191,40 @@ Prioridades: `M` obrigatório, `S` desejável e `C` evolução. O estado `Implem
 
 ```mermaid
 flowchart LR
-    subgraph Entradas
-        B[Botões físicos] -->|ISR/edge| QI[Fila de entradas]
+    subgraph RPI[Raspberry Pi 3B — controles Freenove]
+        B[Quatro botões direcionais] --> RC[Controlador direcional]
+        J[Joystick] --> RC
+    end
+
+    subgraph ESP[ESP32-C3 — lógica e estado autoritativo]
+        BS[Botões de estado<br/>ex.: reset] -->|ISR/edge| QI[Fila de entradas]
         P[Potenciômetro] --> ADC[Gerenciador ADC]
         L[LDR] --> ADC
         AI[Bot BFS/A*] --> QI
+
+        NET[Tarefa de rede] -->|comandos| QI
+        QI --> IM[Input Manager]
+        ADC -->|velocidade e luminosidade| CFG[Configuração da partida]
+        IM --> GAME[Tarefa determinística do jogo]
+        CFG --> GAME
+        GAME <--> STATE[(Estado autoritativo)]
+        STATE --> AI
+
+        GAME --> QO[Fila de saídas]
+        QO --> NET
+        QO --> RGB[LED RGB/PWM]
+        QO --> SERVO[Servo de pontuação]
     end
 
-    U[Usuário] --> NAV[Navegador]
-    NAV <-->|HTTP :80 / WebSocket :81| NET[Tarefa de rede]
-    NET -->|comandos| QI
-
-    QI --> IM[Input Manager]
-    ADC -->|velocidade e luminosidade| CFG[Configuração da partida]
-    IM --> GAME[Tarefa determinística do jogo]
-    CFG --> GAME
-    GAME <--> STATE[(Estado autoritativo)]
-    STATE --> AI
-
-    GAME --> QO[Fila de saídas]
-    QO --> NET
-    QO --> RGB[LED RGB/PWM]
-    QO --> SERVO[Servo de pontuação]
+    U[Usuário] --> B
+    U --> J
+    U --> NAV[Navegador]
+    RC -->|comando direcional<br/>enlace a definir| QI
+    NAV <-->|HTTP :80 / WebSocket :81| NET
     NET -->|estado e deltas| NAV
 ```
 
-O diagrama refina o modelo anterior: o MCP3008 deixa de ser obrigatório porque o ESP32-C3 possui ADC, e as bibliotecas Linux de GPIO são substituídas pelas APIs Arduino/ESP-IDF. Se a equipe mantiver a Raspberry Pi em outra variante, o bloco ADC pode voltar a usar MCP3008/SPI sem alterar as interfaces lógicas dos sensores.
+O diagrama incorpora o plano das próximas semanas sem alterar a autoridade do sistema: a Raspberry Pi 3B concentra somente a leitura dos controles direcionais do kit Freenove, enquanto o ESP32-C3 processa esses comandos, executa a lógica e mantém o estado oficial. Botões de estado, como reset, continuam no domínio do ESP32-C3. O MCP3008 deixa de ser obrigatório para os sensores que permanecerem no ESP32-C3 porque a placa possui ADC interno; a tecnologia do enlace entre as duas placas ainda deverá ser escolhida a partir de testes de latência, confiabilidade e complexidade de integração.
 
 ### 6.3 Arquitetura implementada atualmente
 
@@ -240,8 +248,9 @@ Essa versão não separa tarefas críticas das tarefas de interface. O `delay(5)
 
 | Componente | Responsabilidade | Estratégia proposta |
 |---|---|---|
-| `Input Manager` | Normalizar direção, início, pausa e reset. | Consumir fila; rejeitar reversão e aplicar debounce lógico. |
-| ISR de GPIO | Capturar bordas dos botões com latência curta. | Apenas registrar timestamp/evento em fila; sem lógica pesada na ISR. |
+| `Directional Controller` (Raspberry Pi 3B) | Ler quatro botões direcionais ou um joystick do kit Freenove e produzir comandos equivalentes. | Prototipar as duas configurações, aplicar debounce/limiares e transmitir somente eventos de direção ao ESP32-C3. |
+| `Input Manager` (ESP32-C3) | Normalizar direções vindas da Raspberry Pi, do navegador e do bot, além de início, pausa e reset locais. | Consumir fila; rejeitar reversão e preservar o ESP32-C3 como único consumidor capaz de alterar o estado do jogo. |
+| ISR de GPIO (ESP32-C3) | Capturar bordas de botões de estado, como reset, com latência curta. | Apenas registrar timestamp/evento em fila; sem lógica pesada na ISR. |
 | `Sensor Manager` | Amostrar potenciômetro e LDR. | ADC periódico, média/filtro e histerese do modo escuro. |
 | `Game Engine` | Atualizar cobra, comida, colisões, armadilhas e placar. | Tarefa de prioridade definida com `vTaskDelayUntil`. |
 | `Path Planner` | Calcular decisão do bot. | BFS como baseline; A* se o custo medido justificar. |
@@ -341,8 +350,8 @@ flowchart TD
 
 ### 6.8 Suporte da arquitetura aos requisitos anteriores
 
-1. **Controle híbrido:** teclado/toque chegam pelo `Network Manager`; botões físicos chegam por ISR. Ambos produzem eventos para o `Input Manager` e atualizam a direção pendente somente no `Game Engine`.
-2. **Iniciar/reset:** pinos dedicados enfileiram eventos `START` e `RESET`. O reset força a transição para `Reset`, limpa cobra, obstáculos e placar e retorna ao menu.
+1. **Controle híbrido:** teclado/toque chegam pelo `Network Manager`; no planejamento das próximas semanas, os quatro botões direcionais ou o joystick chegam primeiro à Raspberry Pi 3B, que encaminha eventos de direção ao `Input Manager` do ESP32-C3. A direção pendente somente é efetivada pelo `Game Engine` no ESP32-C3.
+2. **Iniciar/reset:** pinos dedicados no ESP32-C3 enfileiram eventos `START` e `RESET`. O reset força a transição para `Reset`, limpa cobra, obstáculos e placar e retorna ao menu; essa responsabilidade não é transferida para a Raspberry Pi.
 3. **Potenciômetro:** o `Sensor Manager` lê um canal ADC, filtra o valor e o mapeia para o período do jogo. No ADC de 12 bits do ESP32, a faixa nominal de software é 0–4095, diferente dos 0–1023 do MCP3008 de 10 bits.
 4. **Modo escuro com LDR:** outro canal ADC mede luminosidade. Dois limiares implementam histerese para impedir troca rápida de tema perto do ponto de corte.
 5. **Armadilhas:** o `Game Engine` mantém conjunto de células bloqueadas. Geração e colisão usam a mesma função de ocupação utilizada pela cobra e pela comida.
@@ -410,6 +419,8 @@ Pinagem atual dos botões, ligados ao `GND` e configurados com `INPUT_PULLUP`:
 
 O LED atual usa GPIO 8 e é considerado ativo em nível baixo. O pinout deve ser conferido para cada variante da placa.
 
+Essa pinagem descreve apenas a implementação atual. Na etapa híbrida planejada para as próximas semanas, os GPIOs direcionais deixarão de ser a interface principal do ESP32-C3: os quatro botões ou, alternativamente, o joystick serão montados na Raspberry Pi 3B com a estrutura do kit Freenove. O ESP32-C3 continuará executando o jogo e receberá diretamente os botões de estado que vierem a ser instalados, como reset.
+
 ### 8.2 Protótipo web
 
 Abra `web/index.html`. Controles: setas/WASD, `Espaço` ou `Enter`, `P`, `R`, D-pad e gesto de deslizar. Esse protótipo não se conecta ao ESP32.
@@ -446,6 +457,8 @@ Estados: `Inspecionado` indica evidência no código; `Pendente` exige execuçã
 | CT13 | RF11 | Usar credencial inválida. | AP inicia após cerca de 20 s e permite acesso. | Pendente |
 | CT14 | RNF5 | Jogar por 30 minutos e registrar heap a cada 30 s. | Sem reinício ou queda contínua da heap. | Pendente |
 | CT15 | RNF4 | Medir período e jitter da tarefa do jogo sob tráfego. | Valores atendem ao limite definido após protótipo. | Bloqueado pela arquitetura atual |
+| CT16 | RF14 | Jogar separadamente com quatro botões e com um joystick ligados à Raspberry Pi 3B, incluindo comandos rápidos e direções opostas. | As duas configurações geram eventos equivalentes no ESP32-C3, sem dupla movimentação nem mudança da autoridade do jogo. | Planejado para as próximas semanas |
+| CT17 | RF5/RF14 | Acionar no ESP32-C3 o botão de estado definido para reset durante a integração com a Raspberry Pi. | O ESP32-C3 reinicia o estado oficial corretamente, independentemente do controle direcional usado na Raspberry Pi. | Bloqueado pela implementação |
 
 Verificações estáticas:
 
@@ -454,12 +467,6 @@ node --check web/game.js
 ```
 
 Em Windows, compilar o desktop com avisos habilitados. Na Arduino IDE, registrar versão do core, biblioteca WebSockets, modelo da placa, uso de memória e resultado da compilação.
-
-Registro de execução:
-
-| Data | Responsável | Hardware/software | Casos | Resultado | Evidência |
-|---|---|---|---|---|---|
-| AAAA-MM-DD | Nome | Placa, core, navegador e SO | CTxx | Aprovado/Reprovado | Link, captura ou log |
 
 ## 10. Riscos e limitações
 
@@ -475,94 +482,9 @@ Registro de execução:
 | Uma partida global | Clientes interferem entre si. | Declarar comportamento ou criar sessões futuras. |
 | Recorde volátil | Dado perdido ao reiniciar. | Persistir em NVS. |
 | Sketch monolítico | Dificulta testes e evolução. | Modularizar por responsabilidade. |
+| Falha ou atraso no enlace Raspberry Pi–ESP32 | Comandos direcionais podem chegar tarde, duplicados ou fora de ordem. | Definir protocolo simples com identificação de comando, timeout e medições de latência nas duas configurações do controle. |
+| Responsabilidades ambíguas entre as placas | Duas autoridades poderiam produzir transições inconsistentes. | Limitar a Raspberry Pi à aquisição direcional e manter lógica, estado oficial e botões de estado no ESP32-C3. |
 
-## 11. Roadmap
+## 11. Conclusão
 
-### Marco 1 — Entrega documental
-
-- [x] repositório público organizado por plataforma;
-- [x] relatório Markdown único;
-- [x] requisitos anteriores transcritos e refinados;
-- [x] arquitetura anterior reconciliada com ESP32-C3;
-- [x] licença GNU GPL v3;
-- [ ] preencher identificação acadêmica;
-- [ ] executar testes mínimos no hardware;
-- [ ] publicar Release `v0.1.0`;
-- [ ] gerar, revisar e enviar o PDF no Moodle.
-
-### Marco 2 — Requisitos físicos
-
-- modularizar firmware;
-- criar `Input Manager` e botão físico de reset;
-- substituir polling direcional por interrupções e fila;
-- integrar potenciômetro e LDR pelo ADC;
-- integrar LED RGB e servo com alimentação adequada;
-- validar RNF1, RNF2 e RNF3.
-
-### Marco 3 — Determinismo e dificuldade
-
-- criar tarefa periódica do jogo e separar rede/saídas;
-- medir latência, jitter, heap e reconexão;
-- implementar armadilhas e níveis;
-- persistir configurações e recorde em NVS;
-- automatizar testes das regras e do protocolo.
-
-### Marco 4 — Inteligência artificial
-
-- implementar BFS como referência;
-- comparar BFS e A* em tempo, memória e taxa de sucesso;
-- executar busca em snapshot sem bloquear o jogo;
-- definir comportamento seguro quando não houver caminho.
-
-## 12. Entrega da Semana 1
-
-### 12.1 Repositório e Release
-
-O remoto configurado é <https://github.com/UserVesper/Snake-Game-esp32>. Antes da entrega, verificar em janela anônima se o repositório continua público e se não há credenciais reais.
-
-Após testes e commit final:
-
-```bash
-git tag -a v0.1.0 -m "Primeira entrega do Snake Game para ESP32-C3"
-git push origin v0.1.0
-```
-
-No GitHub, criar a Release a partir dessa tag e usar como descrição um resumo, funcionalidades, instalação e limitações extraídos deste relatório.
-
-### 12.2 Geração do PDF
-
-```bash
-pandoc docs/relatorio.md \
-  --from=gfm \
-  --toc \
-  --number-sections \
-  -V lang=pt-BR \
-  -V geometry:margin=2.5cm \
-  -o snake-game-esp32-semana-1.pdf
-```
-
-Diagramas Mermaid precisam ser renderizados por filtro compatível ou exportados para imagens antes do PDF final. Conferir identificação, tabelas, figuras, resultados reais de testes e ausência de campos `[preencher]`.
-
-### 12.3 Checklist final
-
-- [ ] identificação acadêmica preenchida;
-- [ ] código e relatório enviados para `main`;
-- [ ] repositório público e sem segredos;
-- [ ] testes executados e evidências registradas;
-- [ ] Release `v0.1.0` publicada no commit correto;
-- [ ] PDF gerado e revisado em outro dispositivo;
-- [ ] PDF enviado no Moodle e confirmação arquivada.
-
-## 13. Conclusão
-
-O projeto já demonstra integração entre jogo, firmware, rede e interface web, mas a implementação não deve ser confundida com toda a arquitetura prevista nos relatórios anteriores. A migração de Raspberry Pi 3B para ESP32-C3 mantém a escolha de C++ e simplifica a aquisição analógica, ao mesmo tempo que exige um desenho cuidadoso de concorrência em um microcontrolador com recursos mais restritos. A arquitetura-alvo com filas, tarefa periódica do jogo, gerenciadores de entrada, sensores e saídas oferece uma evolução coerente para incorporar os requisitos físicos e o bot sem comprometer reatividade e previsibilidade.
-
-## Referências
-
-BARRETT; PACK. Referência de sistemas embarcados e interfaces de hardware citada nos relatórios anteriores, 2013. **Dados bibliográficos completos devem ser conferidos pela equipe na fonte original antes da entrega.**
-
-MAZIDI; ROLIN; MAZIDI. Referência de microcontroladores e comunicação SPI citada nos relatórios anteriores, 2013. **Dados bibliográficos completos devem ser conferidos pela equipe na fonte original antes da entrega.**
-
-TANENBAUM, Andrew S.; BOS, Herbert. Referência de sistemas operacionais citada nos relatórios anteriores, 2016. **Edição e dados bibliográficos completos devem ser conferidos pela equipe na fonte original antes da entrega.**
-
-SNAKE GAME ESP32. Código-fonte do projeto. Disponível em: <https://github.com/UserVesper/Snake-Game-esp32>. Acesso em: `[preencher]`.
+O projeto já demonstra integração entre jogo, firmware, rede e interface web, mas a implementação não deve ser confundida com toda a arquitetura prevista nos relatórios anteriores. A linha de base migrou a execução da Raspberry Pi 3B para o ESP32-C3, preservando C++ e simplificando a aquisição analógica. Para as próximas semanas, a Raspberry Pi 3B volta ao desenho em um papel complementar e delimitado: hospedar os controles direcionais por quatro botões ou por um joystick, aproveitando o kit Freenove, e encaminhar esses comandos ao ESP32-C3. A lógica, o estado autoritativo e eventuais botões de estado, como reset, permanecem designados e executados no ESP32-C3. Essa arquitetura híbrida, combinada a filas, tarefa periódica do jogo e gerenciadores de entrada, sensores e saídas, oferece uma evolução coerente sem criar duas autoridades nem comprometer reatividade e previsibilidade.

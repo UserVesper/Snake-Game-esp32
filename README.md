@@ -4,7 +4,7 @@ Projeto de um jogo Snake embarcado, executado por um ESP32-C3 e controlado por u
 
 ## Estado do projeto
 
-A implementação atual é a base funcional do projeto. Recursos dos relatórios anteriores — potenciômetro, LDR, LED RGB, servo, armadilhas, botão físico de reset e bot com BFS/A* — foram preservados como requisitos propostos, mas ainda não estão implementados. A diferença entre a proposta original para Raspberry Pi 3B e a arquitetura refinada para ESP32-C3 está documentada no relatório.
+A implementação atual é a base funcional do projeto. A diferença entre a proposta original para Raspberry Pi 3B e a arquitetura refinada para ESP32-C3 está documentada no relatório.
 
 | Área | Situação atual |
 |---|---|
@@ -13,9 +13,10 @@ A implementação atual é a base funcional do projeto. Recursos dos relatórios
 | HTTP e WebSocket no ESP32-C3 | Implementados |
 | Teclado, D-pad web e quatro botões direcionais | Implementados |
 | Wi-Fi com fallback para Access Point | Implementado |
+| Bot BFS/A* | Implementado |
 | LED simples de estado | Implementado parcialmente em relação à proposta RGB |
 | Potenciômetro, LDR, servo e botão físico de reset | Planejados |
-| Armadilhas e bot BFS/A* | Planejados |
+| Armadilhas | Planejado |
 | Validação em hardware e latência menor que 100 ms | Pendente de evidência |
 
 ## Funcionalidades disponíveis
@@ -82,38 +83,6 @@ g++ -std=c++17 -O2 -Wall -Wextra -pedantic desktop/src/main.cpp -o desktop/snake
 ```
 
 Essa versão usa `windows.h` e `conio.h`, portanto não é diretamente portável para Linux ou macOS.
-
-## Relatório
-
-Toda a documentação acadêmica está consolidada em [docs/relatorio.md](docs/relatorio.md). O arquivo contém:
-
-- motivação e objetivos;
-- transcrição e refinamento dos requisitos anteriores;
-- comparação entre a arquitetura originalmente proposta para Raspberry Pi 3B e a arquitetura para ESP32-C3;
-- diagramas de blocos, sequência, estados e fluxo;
-- rastreabilidade entre requisitos, arquitetura, código e testes;
-- instalação, plano de testes, riscos, roadmap e checklist da entrega.
-
-Para gerar o PDF com Pandoc:
-
-```bash
-pandoc docs/relatorio.md --from=gfm --toc --number-sections \
-  -V lang=pt-BR -V geometry:margin=2.5cm \
-  -o snake-game-esp32-semana-1.pdf
-```
-
-Diagramas Mermaid precisam de um filtro/extensão compatível ou devem ser exportados para imagem antes da versão final do PDF.
-
-## Release da Semana 1
-
-Após preencher a identificação acadêmica e registrar os testes em hardware, crie a tag e a primeira Release no GitHub:
-
-```bash
-git tag -a v0.1.0 -m "Primeira entrega do Snake Game para ESP32-C3"
-git push origin v0.1.0
-```
-
-Use como descrição da Release um resumo da implementação, dos recursos planejados e das limitações registradas no relatório.
 
 ## Licença
 
