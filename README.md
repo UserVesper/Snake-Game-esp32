@@ -1,95 +1,120 @@
 # Snake Game para ESP32-C3
 
-Jogo Snake executado por um ESP32-C3 e controlado por uma interface web responsiva. O microcontrolador mantém o estado oficial da partida, hospeda a página por HTTP e sincroniza os navegadores por WebSocket. O repositório também contém protótipos independentes para navegador e terminal Windows.
+Projeto de um jogo Snake embarcado, executado por um ESP32-C3 e controlado por uma interface web responsiva. O microcontrolador mantém o estado oficial da partida, hospeda a página por HTTP e sincroniza os navegadores por WebSocket. O repositório também contém protótipos independentes para navegador e terminal Windows.
 
-> Situação da entrega: documentação inicial preparada para a Semana 1. A publicação da Release `v0.1.0`, a geração do PDF e o envio ao Moodle ainda exigem ações manuais do responsável pela equipe.
+## Estado do projeto
 
-## Motivação
+A implementação atual é a base funcional do projeto. Recursos dos relatórios anteriores — potenciômetro, LDR, LED RGB, servo, armadilhas, botão físico de reset e bot com BFS/A* — foram preservados como requisitos propostos, mas ainda não estão implementados. A diferença entre a proposta original para Raspberry Pi 3B e a arquitetura refinada para ESP32-C3 está documentada no relatório.
 
-O projeto aplica conceitos de sistemas embarcados, comunicação em rede e interfaces interativas em um produto simples de demonstrar. O Snake oferece regras conhecidas e permite concentrar o desenvolvimento nos desafios técnicos: recursos limitados do ESP32-C3, entrada física e remota, servidor embarcado e sincronização em tempo real.
+| Área | Situação atual |
+|---|---|
+| Lógica Snake, colisões, comida e pontuação | Implementada |
+| Interface web responsiva | Implementada |
+| HTTP e WebSocket no ESP32-C3 | Implementados |
+| Teclado, D-pad web e quatro botões direcionais | Implementados |
+| Wi-Fi com fallback para Access Point | Implementado |
+| LED simples de estado | Implementado parcialmente em relação à proposta RGB |
+| Potenciômetro, LDR, servo e botão físico de reset | Planejados |
+| Armadilhas e bot BFS/A* | Planejados |
+| Validação em hardware e latência menor que 100 ms | Pendente de evidência |
 
-Os objetivos, o problema e os critérios de sucesso estão detalhados em [Motivação e objetivos](docs/01-motivacao-e-objetivos.md).
+## Funcionalidades disponíveis
 
-## Funcionalidades atuais
-
-- partida de Snake em tabuleiro `24 × 24`, processada no ESP32-C3;
-- pontuação, recorde durante a sessão, pausa, reinício e aumento gradual de velocidade;
-- controles pelo teclado, direcional virtual móvel ou quatro botões físicos opcionais;
-- conexão a uma rede Wi-Fi de 2,4 GHz, com fallback para Access Point;
-- interface web servida pelo próprio ESP32 via HTTP;
-- sincronização de clientes via WebSocket e protocolo binário compacto de deltas;
-- indicação de estado pelo LED integrado no GPIO 8;
+- tabuleiro `24 × 24` processado no ESP32-C3;
+- movimento, crescimento, pontuação, recorde da sessão, pausa e reinício;
+- aumento gradual de velocidade entre 150 ms e 100 ms por passo;
+- interface web servida pela própria placa na porta 80;
+- sincronização em tempo real por WebSocket na porta 81;
+- protocolo binário compacto de estado completo, deltas e eventos;
+- controles por teclado, direcional virtual e botões nos GPIOs 2–5;
+- conexão a Wi-Fi de 2,4 GHz ou criação de Access Point após timeout;
+- indicação de estados pelo LED integrado configurado no GPIO 8;
 - protótipos autônomos para navegador e terminal Windows.
 
-## Organização do repositório
+## Estrutura
 
 ```text
 .
 ├── desktop/
 │   ├── CMakeLists.txt       # Build CMake da versão Windows
-│   ├── snake.exe            # Binário versionado da versão desktop
+│   ├── snake.exe            # Binário atual da versão desktop
 │   └── src/main.cpp         # Protótipo C++17 para terminal
-├── docs/                    # Documentação da Semana 1
-├── esp32/esp32.ino          # Firmware e página web embarcada
+├── docs/
+│   └── relatorio.md         # Relatório completo da Semana 1
+├── esp32/
+│   └── esp32.ino            # Firmware e página web embarcada
 ├── web/
-│   ├── game.js              # Regras do protótipo web autônomo
+│   ├── game.js              # Lógica do protótipo web autônomo
 │   ├── index.html           # Estrutura da interface
 │   └── styles.css           # Apresentação responsiva
-├── CHANGELOG.md
-├── RELEASE_NOTES_v0.1.0.md
+├── LICENSE                  # GNU General Public License v3.0
 └── README.md
 ```
 
-## Início rápido
+## Execução rápida
 
 ### Protótipo web
 
-Abra `web/index.html` em um navegador moderno. Ele não exige ESP32 nem servidor externo.
+Abra `web/index.html` em um navegador moderno. Não é necessário servidor nem ESP32.
 
-Controles: setas ou `WASD` para mover, `Espaço`/`Enter` para iniciar, `P` para pausar e `R` para reiniciar. Em telas sensíveis ao toque, use os botões direcionais ou deslize sobre o tabuleiro.
+Controles: setas ou `WASD` para mover, `Espaço`/`Enter` para iniciar, `P` para pausar e `R` para reiniciar. Em dispositivos móveis, use os botões direcionais ou deslize sobre o tabuleiro.
 
 ### Firmware ESP32-C3
 
-Requisitos principais:
+Requisitos:
 
 - placa compatível com ESP32-C3;
 - Arduino IDE com o pacote de placas `esp32`;
-- biblioteca **WebSockets** (projeto `arduinoWebSockets`), que fornece `WebSocketsServer.h`;
-- rede Wi-Fi de 2,4 GHz, ou dispositivo capaz de se conectar ao Access Point do ESP32.
+- biblioteca **WebSockets**, do projeto `arduinoWebSockets`;
+- navegador moderno e rede Wi-Fi de 2,4 GHz, ou conexão direta ao Access Point da placa.
 
-Edite `WIFI_SSID` e `WIFI_PASSWORD` em `esp32/esp32.ino`, selecione uma placa compatível — por exemplo, `ESP32C3 Dev Module` — e envie o sketch. Abra o Monitor Serial em `115200` baud e acesse o endereço IP informado. Se a conexão falhar após 20 segundos, conecte-se à rede de contingência indicada no monitor.
+Edite localmente `WIFI_SSID` e `WIFI_PASSWORD` no início de `esp32/esp32.ino`, sem publicar credenciais reais. Selecione o perfil correspondente à placa — por exemplo, `ESP32C3 Dev Module` —, envie o sketch e abra o Monitor Serial em `115200` baud. Acesse o IP informado. Se o Wi-Fi não conectar em 20 segundos, a placa cria a rede de contingência `Snake_ESP32_C3`.
 
-As instruções completas, incluindo pinagem e solução de problemas, estão em [Instalação e uso](docs/04-instalacao-e-uso.md).
+Os botões direcionais opcionais ligam os GPIOs 2, 3, 4 e 5 ao `GND`. O código considera o LED do GPIO 8 ativo em nível baixo; confirme o pinout da sua placa antes da montagem.
 
 ### Protótipo desktop
 
-No Windows, com um compilador C++17:
+No Windows, com G++ compatível com C++17:
 
 ```powershell
 g++ -std=c++17 -O2 -Wall -Wextra -pedantic desktop/src/main.cpp -o desktop/snake.exe
 .\desktop\snake.exe
 ```
 
-Também é possível gerar o projeto com CMake. Essa versão depende de `windows.h` e `conio.h` e, portanto, não é portável diretamente para Linux ou macOS.
+Essa versão usa `windows.h` e `conio.h`, portanto não é diretamente portável para Linux ou macOS.
 
-## Documentação
+## Relatório
 
-Leia os documentos na ordem abaixo; a mesma ordem é usada para compor o relatório em PDF:
+Toda a documentação acadêmica está consolidada em [docs/relatorio.md](docs/relatorio.md). O arquivo contém:
 
-1. [Motivação e objetivos](docs/01-motivacao-e-objetivos.md)
-2. [Requisitos](docs/02-requisitos.md)
-3. [Arquitetura](docs/03-arquitetura.md)
-4. [Instalação e uso](docs/04-instalacao-e-uso.md)
-5. [Testes e validação](docs/05-testes-e-validacao.md)
-6. [Roadmap](docs/06-roadmap.md)
-7. [Guia da entrega da Semana 1](docs/07-guia-de-entrega.md)
+- motivação e objetivos;
+- transcrição e refinamento dos requisitos anteriores;
+- comparação entre a arquitetura originalmente proposta para Raspberry Pi 3B e a arquitetura para ESP32-C3;
+- diagramas de blocos, sequência, estados e fluxo;
+- rastreabilidade entre requisitos, arquitetura, código e testes;
+- instalação, plano de testes, riscos, roadmap e checklist da entrega.
 
-Consulte também as [notas da primeira Release](RELEASE_NOTES_v0.1.0.md) e o [histórico de mudanças](CHANGELOG.md).
+Para gerar o PDF com Pandoc:
 
-## Estado da validação
+```bash
+pandoc docs/relatorio.md --from=gfm --toc --number-sections \
+  -V lang=pt-BR -V geometry:margin=2.5cm \
+  -o snake-game-esp32-semana-1.pdf
+```
 
-A documentação foi derivada dos arquivos-fonte existentes. A sintaxe do JavaScript pode ser verificada com `node --check web/game.js`. A compilação do desktop requer Windows, e a validação integral do firmware requer a placa e a cadeia Arduino; por isso, os testes manuais de hardware permanecem identificados como pendentes em [Testes e validação](docs/05-testes-e-validacao.md).
+Diagramas Mermaid precisam de um filtro/extensão compatível ou devem ser exportados para imagem antes da versão final do PDF.
 
-## Entrega da Semana 1
+## Release da Semana 1
 
-O remoto configurado é <https://github.com/UserVesper/Snake-Game-esp32>. O passo a passo para revisar a visibilidade pública, criar a Release `v0.1.0`, compilar os Markdown em PDF e entregar no Moodle está no [Guia da entrega](docs/07-guia-de-entrega.md).
+Após preencher a identificação acadêmica e registrar os testes em hardware, crie a tag e a primeira Release no GitHub:
+
+```bash
+git tag -a v0.1.0 -m "Primeira entrega do Snake Game para ESP32-C3"
+git push origin v0.1.0
+```
+
+Use como descrição da Release um resumo da implementação, dos recursos planejados e das limitações registradas no relatório.
+
+## Licença
+
+Este projeto é distribuído sob a [GNU General Public License v3.0](LICENSE). Distribuições e trabalhos derivados devem respeitar os termos dessa licença, incluindo a disponibilização do código-fonte correspondente quando aplicável.
