@@ -1,62 +1,89 @@
-# Snake Game - ESP32-C3 & Protótipos
+# Snake Game para ESP32-C3
 
-Este projeto contém o jogo **Snake (Cobrinha)** organizado em módulos por plataforma.
+Projeto de um jogo Snake embarcado, executado por um ESP32-C3 e controlado por uma interface web responsiva. O microcontrolador mantém o estado oficial da partida, hospeda a página por HTTP e sincroniza os navegadores por WebSocket. O repositório também contém protótipos independentes para navegador e terminal Windows.
 
----
+## Estado do projeto
 
-## 📁 Estrutura do Projeto
+A implementação atual é a base funcional do projeto. A diferença entre a proposta original para Raspberry Pi 3B e a arquitetura refinada para ESP32-C3 está documentada no relatório.
+
+| Área | Situação atual |
+|---|---|
+| Lógica Snake, colisões, comida e pontuação | Implementada |
+| Interface web responsiva | Implementada |
+| HTTP e WebSocket no ESP32-C3 | Implementados |
+| Teclado, D-pad web e quatro botões direcionais | Implementados |
+| Wi-Fi com fallback para Access Point | Implementado |
+| Bot BFS/A* | Implementado |
+| LED simples de estado | Implementado parcialmente em relação à proposta RGB |
+| Potenciômetro, LDR, servo e botão físico de reset | Planejados |
+| Armadilhas | Planejado |
+| Validação em hardware e latência menor que 100 ms | Pendente de evidência |
+
+## Funcionalidades disponíveis
+
+- tabuleiro `24 × 24` processado no ESP32-C3;
+- movimento, crescimento, pontuação, recorde da sessão, pausa e reinício;
+- aumento gradual de velocidade entre 150 ms e 100 ms por passo;
+- interface web servida pela própria placa na porta 80;
+- sincronização em tempo real por WebSocket na porta 81;
+- protocolo binário compacto de estado completo, deltas e eventos;
+- controles por teclado, direcional virtual e botões nos GPIOs 2–5;
+- conexão a Wi-Fi de 2,4 GHz ou criação de Access Point após timeout;
+- indicação de estados pelo LED integrado configurado no GPIO 8;
+- protótipos autônomos para navegador e terminal Windows.
+
+## Estrutura
 
 ```text
-├── web/         # Protótipo Web (HTML5, CSS3, JavaScript)
-├── esp32/       # Firmware para ESP32-C3 (Arduino Sketch)
-└── desktop/     # Versão em C++ para terminal Windows
+.
+├── desktop/
+│   ├── CMakeLists.txt       # Build CMake da versão Windows
+│   ├── snake.exe            # Binário atual da versão desktop
+│   └── src/main.cpp         # Protótipo C++17 para terminal
+├── docs/
+│   └── relatorio.md         # Relatório completo da Semana 1
+├── esp32/
+│   └── esp32.ino            # Firmware e página web embarcada
+├── web/
+│   ├── game.js              # Lógica do protótipo web autônomo
+│   ├── index.html           # Estrutura da interface
+│   └── styles.css           # Apresentação responsiva
+├── LICENSE                  # GNU General Public License v3.0
+└── README.md
 ```
 
----
+## Execução rápida
 
-## 🌐 Versão Web (`/web`)
+### Protótipo web
 
-Protótipo interativo para navegadores modernos, com suporte a teclado, botões virtuais e gestos de deslizar (swipe).
+Abra `web/index.html` em um navegador moderno. Não é necessário servidor nem ESP32.
 
-**Como testar:**
-```powershell
-start .\web\index.html
-```
+Controles: setas ou `WASD` para mover, `Espaço`/`Enter` para iniciar, `P` para pausar e `R` para reiniciar. Em dispositivos móveis, use os botões direcionais ou deslize sobre o tabuleiro.
 
----
+### Firmware ESP32-C3
 
-## ⚡ Versão ESP32-C3 (`/esp32`)
+Requisitos:
 
-Firmware para a placa ESP32-C3. O ESP32 cria um Web Server com a interface do jogo, além de controlar LED NeoPixel integrado e suporte a botões físicos.
+- placa compatível com ESP32-C3;
+- Arduino IDE com o pacote de placas `esp32`;
+- biblioteca **WebSockets**, do projeto `arduinoWebSockets`;
+- navegador moderno e rede Wi-Fi de 2,4 GHz, ou conexão direta ao Access Point da placa.
 
-**Como usar:**
-1. Abra o arquivo [esp32.ino](file:///c:/projetos/Snake%20game%20for%20esp%2032/esp32/esp32.ino) na Arduino IDE.
-2. Configure as credenciais da sua rede Wi-Fi nas constantes no topo do arquivo:
-   ```cpp
-   const char* WIFI_SSID = "NOME_DO_SEU_WIFI";
-   const char* WIFI_PASSWORD = "SENHA_DO_SEU_WIFI";
-   ```
-3. Caso não conecte ao Wi-Fi configurado, o ESP32 criará um Ponto de Acesso (Access Point):
-   - **SSID:** `Snake_ESP32_C3`
-   - **Senha:** `12345678`
-4. Instale a biblioteca **Adafruit NeoPixel** na Arduino IDE.
-5. Selecione a placa `ESP32C3 Dev Module`, faça o upload e abra o IP informado no Monitor Serial (115200 baud).
-6. *(Opcional)* Botões físicos nos GPIOs `2`, `3`, `4` e `5` (ligados ao `GND`).
+Edite localmente `WIFI_SSID` e `WIFI_PASSWORD` no início de `esp32/esp32.ino`, sem publicar credenciais reais. Selecione o perfil correspondente à placa — por exemplo, `ESP32C3 Dev Module` —, envie o sketch e abra o Monitor Serial em `115200` baud. Acesse o IP informado. Se o Wi-Fi não conectar em 20 segundos, a placa cria a rede de contingência `Snake_ESP32_C3`.
 
----
+Os botões direcionais opcionais ligam os GPIOs 2, 3, 4 e 5 ao `GND`. O código considera o LED do GPIO 8 ativo em nível baixo; confirme o pinout da sua placa antes da montagem.
 
-## 🖥️ Versão Terminal Desktop (`/desktop`)
+### Protótipo desktop
 
-Versão interativa escrita em C++17 para terminal do Windows.
+No Windows, com G++ compatível com C++17:
 
-**Compilar e Executar:**
 ```powershell
 g++ -std=c++17 -O2 -Wall -Wextra -pedantic desktop/src/main.cpp -o desktop/snake.exe
 .\desktop\snake.exe
 ```
 
-**Controles:**
-- `W`, `A`, `S`, `D` ou Setas: Mover
-- `P`: Pausar / Continuar
-- `R`: Reiniciar
-- `Q` ou `Esc`: Sair
+Essa versão usa `windows.h` e `conio.h`, portanto não é diretamente portável para Linux ou macOS.
+
+## Licença
+
+Este projeto é distribuído sob a [GNU General Public License v3.0](LICENSE). Distribuições e trabalhos derivados devem respeitar os termos dessa licença, incluindo a disponibilização do código-fonte correspondente quando aplicável.
