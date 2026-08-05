@@ -26,15 +26,12 @@ void startSoftAP() {
     WiFi.softAP(AP_SSID, AP_PASSWORD);
   }
   usingSoftAP = true;
-
+#if DEBUG
   Serial.println("\nModo Access Point iniciado.");
   Serial.print("SSID: "); Serial.println(AP_SSID);
   Serial.print("Senha: "); Serial.println(AP_PASSWORD);
   Serial.print("IP do AP: "); Serial.println(WiFi.softAPIP());
-}
-
-void connectToWiFiOrStartAP() {
-  startSoftAP();
+#endif
 }
 
 void printAccessLinks() {
@@ -91,9 +88,6 @@ void broadcastFullStateTo(uint8_t clientNum) {
   webSocket.sendBIN(clientNum, s_fullStateBuf, buildFullStatePacket());
 }
 
-void broadcastDeltaMove(Direction dir) { (void)dir; }
-void broadcastDeltaEat(Direction dir)  { (void)dir; }
-
 void broadcastGameEvent(uint8_t evt) {
   if (webSocket.connectedClients() == 0) return;
   uint8_t buf[4];
@@ -109,18 +103,25 @@ void broadcastGameEvent(uint8_t evt) {
 // ============================================================================
 void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
   if (type == WStype_CONNECTED) {
-    Serial.printf("🔌 [WS] Cliente #%u conectado\n", num);
+#if DEBUG
+    Serial.printf("[WS] Cliente #%u conectado\n", num);
+#endif
     broadcastFullStateTo(num);
 
   } else if (type == WStype_DISCONNECTED) {
-    Serial.printf("🔌 [WS] Cliente #%u desconectado\n", num);
+#if DEBUG
+    Serial.printf("[WS] Cliente #%u desconectado\n", num);
+#endif
 
   } else if (type == WStype_TEXT) {
     char* text = (char*)payload;
 
+
     if (strncmp(text, "dir:", 4) == 0) {
       char* dir = text + 4;
-      Serial.printf("➡️ [INPUT WEB] Direção: %s\n", dir);
+#if DEBUG
+      Serial.printf("[INPUT WEB] Direcao: %s\n", dir);
+#endif
       if (strcmp(dir, "up") == 0)         setDirection(DIR_UP);
       else if (strcmp(dir, "down") == 0)  setDirection(DIR_DOWN);
       else if (strcmp(dir, "left") == 0)  setDirection(DIR_LEFT);
@@ -128,27 +129,37 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length
 
     } else if (strncmp(text, "action:", 7) == 0) {
       char* action = text + 7;
-      Serial.printf("🎮 [INPUT WEB] Ação: %s\n", action);
+#if DEBUG
+      Serial.printf("[INPUT WEB] Acao: %s\n", action);
+#endif
       if (strcmp(action, "start") == 0)        startGame();
       else if (strcmp(action, "pause") == 0)   pauseGame();
       else if (strcmp(action, "restart") == 0) { resetGame(); }
       else if (strcmp(action, "toggle_ai") == 0) {
         aiMode = !aiMode;
-        Serial.printf("🤖 [IA] Modo IA alterado para: %s\n", aiMode ? "LIGADO (ON)" : "DESLIGADO (OFF)");
+#if DEBUG
+        Serial.printf("[IA] Modo IA: %s\n", aiMode ? "ON" : "OFF");
+#endif
       } else if (strcmp(action, "toggle_reverse") == 0) {
         reverseMode = !reverseMode;
-        Serial.printf("🔄 [REVERSO] Modo alterado para: %s\n", reverseMode ? "LIGADO (ON)" : "DESLIGADO (OFF)");
+#if DEBUG
+        Serial.printf("[REVERSO] Modo: %s\n", reverseMode ? "ON" : "OFF");
+#endif
         broadcastFullState();
       } else if (strncmp(action, "speed:", 6) == 0) {
         int spd = atoi(action + 6);
         if (spd >= 5 && spd <= 500) {
           stepSpeedMs = static_cast<unsigned long>(spd);
-          Serial.printf("⚡ [VELOCIDADE] Alterada para: %u ms\n", stepSpeedMs);
+#if DEBUG
+          Serial.printf("[VELOCIDADE] %u ms\n", stepSpeedMs);
+#endif
         }
       }
 
     } else if (strcmp(text, "sync") == 0) {
-      Serial.println("🔄 [SYNC] Re-sincronização solicitada pelo cliente.");
+#if DEBUG
+      Serial.println("[SYNC] Re-sincronizacao solicitada.");
+#endif
       broadcastFullStateTo(num);
     }
   }
@@ -175,7 +186,7 @@ void handleBg() {
 }
 
 void initNetwork() {
-  connectToWiFiOrStartAP();
+  startSoftAP();  // Antes: connectToWiFiOrStartAP() — era uma indireção desnecessária
   WiFi.setSleep(false);
 
   server.on("/", handleRoot);

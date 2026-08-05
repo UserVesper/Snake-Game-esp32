@@ -2,6 +2,23 @@
 #include "led_control.h"
 #include "ai_bot.h"
 #include "network_manager.h"
+#include <Preferences.h>
+
+static Preferences s_prefs;
+
+// Carrega o recorde salvo no NVS (flash não-volátil). Chamado em resetGame().
+static void loadBestScore() {
+  s_prefs.begin("snake", true);  // read-only
+  bestScore = s_prefs.getInt("best", 0);
+  s_prefs.end();
+}
+
+// Salva o novo recorde no NVS se score > bestScore.
+static void saveBestScore() {
+  s_prefs.begin("snake", false);
+  s_prefs.putInt("best", bestScore);
+  s_prefs.end();
+}
 
 Point snake[MAX_SNAKE_LENGTH];
 Point food;
@@ -60,7 +77,10 @@ void winGame() {
   gamePaused = false;
   gameOver = false;
   gameWon = true;
-  if (score > bestScore) bestScore = score;
+  if (score > bestScore) {
+    bestScore = score;
+    saveBestScore(); // Persiste novo recorde no NVS
+  }
   ledGameOver();
   broadcastGameEvent(EVT_VICTORY);
   broadcastFullState();
@@ -106,7 +126,8 @@ void resetGame() {
   gameWon = false;
   lastStepMs = millis();
 
-  rebuildOccupiedGrid(); // Sincroniza o grid com a posição inicial da cobra
+  loadBestScore();           // Restaura recorde do NVS ao reiniciar
+  rebuildOccupiedGrid();     // Sincroniza o grid com a posição inicial da cobra
   spawnFood();
   ledReady();
   broadcastGameEvent(EVT_RESET);
@@ -148,7 +169,10 @@ void finishGame() {
   gameRunning = false;
   gamePaused = false;
   gameOver = true;
-  if (score > bestScore) bestScore = score;
+  if (score > bestScore) {
+    bestScore = score;
+    saveBestScore(); // Persiste novo recorde no NVS
+  }
   ledGameOver();
   broadcastGameEvent(EVT_GAMEOVER);
 }

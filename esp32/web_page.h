@@ -66,7 +66,8 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 12px;
     }
     .overlay.hidden { display: none; }
-    
+    #wsStatus { color: #ef4444; transition: color 0.4s; }
+    #wsStatus.connected { color: #22c55e; }
     .btn-group {
       width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; flex-shrink: 0;
     }
@@ -185,6 +186,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       <div class="stats">
         <div>Pontos: <strong id="score">0</strong></div>
         <div>Recorde: <strong id="best">0</strong></div>
+        <span id="wsStatus" title="WebSocket" style="font-size:1.3rem; line-height:1; cursor:default;">&#9679;</span>
       </div>
     </div>
     <div class="board-wrapper">
@@ -234,8 +236,6 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     // Tipos de mensagem (espelham os #define do ESP32)
     const MSG_FULL_STATE = 0x01;
-    const MSG_DELTA_MOVE = 0x02;
-    const MSG_DELTA_EAT  = 0x03;
     const MSG_GAME_EVENT = 0x04;
 
     // Eventos de jogo
@@ -316,8 +316,18 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       ws = new WebSocket('ws://' + location.hostname + ':81/');
       ws.binaryType = 'arraybuffer'; // Receber como ArrayBuffer, não Blob
 
-      ws.onopen  = () => { console.log('[WS] Conectado'); requestSync(); };
-      ws.onclose = () => { console.log('[WS] Desconectado. Reconectando em 1s...'); setTimeout(initWebSocket, 1000); };
+      ws.onopen  = () => {
+        console.log('[WS] Conectado');
+        const dot = document.getElementById('wsStatus');
+        if (dot) dot.classList.add('connected');
+        requestSync();
+      };
+      ws.onclose = () => {
+        console.log('[WS] Desconectado. Reconectando em 1s...');
+        const dot = document.getElementById('wsStatus');
+        if (dot) dot.classList.remove('connected');
+        setTimeout(initWebSocket, 1000);
+      };
       ws.onerror = (e) => { console.error('[WS] Erro:', e); };
 
       ws.onmessage = (event) => {
@@ -330,10 +340,6 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
           if (type === MSG_FULL_STATE) {
             parseFullState(view);
-          } else if (type === MSG_DELTA_MOVE) {
-            parseDeltaMove(view);
-          } else if (type === MSG_DELTA_EAT) {
-            parseDeltaEat(view);
           } else if (type === MSG_GAME_EVENT) {
             parseGameEvent(view);
           }
@@ -342,6 +348,21 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
           requestSync();
         }
       };
+    }
+
+    // Chamado quando a cobra come: dispara flash visual no local da comida
+    let eatFlash = 0;         // frames restantes do flash
+    let eatFlashPos = { x: 0, y: 0 }; // posição da comida no momento de comer
+    function onEat() {
+      eatFlashPos = { x: food.x, y: food.y };
+      eatFlash = 10; // ~167ms a 60fps
+    }
+
+    // Detecta quando comeu comparando o score anterior
+    let lastScore = 0;
+    function checkEatFlash() {
+      if (score > lastScore) { onEat(); }
+      lastScore = score;
     }
 
     // MSG_FULL_STATE: [0x01][flags][score_lo][score_hi][best_lo][best_hi][food_x][food_y][len_lo][len_hi] + len*2 bytes de cobra
@@ -378,59 +399,16 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       }
       updateHUD();
       updateOverlay();
+      checkEatFlash(); // verifica se comeu e dispara flash
       needsRedraw = true;
     }
 
-    // MSG_DELTA_MOVE: [0x02][dir] — cobra andou sem comer
-    function parseDeltaMove(view) {
-      if (!gameRunning || gamePaused || gameOver || gameWon) {
-        requestSync(); // Estado local fora de sincronia — solicitar re-sync
-        return;
-      }
-      if (view.byteLength < 2) return;
-      direction = view.getUint8(1);
-      const d   = DIR_VEC[direction];
-      if (!d || !snake || snake.length === 0) {
-        requestSync();
-        return;
-      }
-      const head = snake[0];
-      snake.unshift({ x: head.x + d.x, y: head.y + d.y });
-      snake.pop(); // Remove rabo
-      needsRedraw = true;
-    }
-
-    // MSG_DELTA_EAT: [0x03][dir][food_x][food_y] — cobra comeu, inclui nova posição da comida
-    function parseDeltaEat(view) {
-      if (!gameRunning || gamePaused || gameOver || gameWon) {
-        requestSync(); // Estado local fora de sincronia — solicitar re-sync
-        return;
-      }
-      if (view.byteLength < 4) return;
-      direction  = view.getUint8(1);
-      const d    = DIR_VEC[direction];
-      if (!d || !snake || snake.length === 0) {
-        requestSync();
-        return;
-      }
-      const head = snake[0];
-      snake.unshift({ x: head.x + d.x, y: head.y + d.y });
-      food.x = view.getInt8(2);
-      food.y = view.getInt8(3);
-      score++;
-      updateHUD();
-      needsRedraw = true;
-    }
 
     // MSG_GAME_EVENT: [0x04][event][score_lo][score_hi]
     function parseGameEvent(view) {
-      if (view.byteLength < 2) return;
+      if (view.byteLength < 4) return;
       const evt = view.getUint8(1);
-      if (view.byteLength >= 4) {
-        score = view.getUint8(2) | (view.getUint8(3) << 8);
-      } else if (view.byteLength >= 3) {
-        score = view.getUint8(2);
-      }
+      score = view.getUint8(2) | (view.getUint8(3) << 8);
 
       if (evt === EVT_RESET) {
         gameRunning = false; gamePaused = false; gameOver = false; gameWon = false;
@@ -542,6 +520,22 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
         // Cabeça da cobra (Amarelo Ouro bem destacado)
         ctx.fillStyle = '#facc15';
         ctx.fillRect(snake[0].x * CS + 1, snake[0].y * CS + 1, CS - 2, CS - 2);
+
+        // ── FLASH DE "COMEU" (ring expandindo) ────────────────────────────────
+        if (eatFlash > 0) {
+          const progress = 1 - eatFlash / 10;  // 0 → 1
+          const radius   = CS * (0.4 + progress * 0.9);
+          const alpha    = eatFlash / 10;
+          ctx.save();
+          ctx.strokeStyle = `rgba(250, 204, 21, ${alpha})`;
+          ctx.lineWidth   = 2;
+          ctx.beginPath();
+          ctx.arc((eatFlashPos.x + 0.5) * CS, (eatFlashPos.y + 0.5) * CS, radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          eatFlash--;
+          needsRedraw = true;
+        }
         return;
       }
 
@@ -647,8 +641,27 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
         ctx.beginPath(); ctx.moveTo(tongueBase + tongueLen * 0.6, 0); ctx.lineTo(tongueBase + tongueLen,  hw * 0.1); ctx.stroke();
       }
 
-      ctx.restore();
+      ctx.restore(); // Restaura o contexto após a cabeça rotacionada
+
+      // ── FLASH DE "COMEU" (modo normal) — fora do save/restore da cabeça ──
+      if (eatFlash > 0) {
+        const progress = 1 - eatFlash / 10;
+        const radius   = CS * (0.4 + progress * 0.9);
+        const alpha    = eatFlash / 10;
+        ctx.save();
+        ctx.strokeStyle = `rgba(250, 204, 21, ${alpha})`;
+        ctx.lineWidth   = 3;
+        ctx.shadowColor = 'rgba(250, 204, 21, 0.6)';
+        ctx.shadowBlur  = 8;
+        ctx.beginPath();
+        ctx.arc((eatFlashPos.x + 0.5) * CS, (eatFlashPos.y + 0.5) * CS, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        eatFlash--;
+        needsRedraw = true;
+      }
     }
+
 
     // =========================================================================
     // CONTROLES
@@ -787,6 +800,24 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     initWebSocket();
     bindDpad();
+
+    // ── SWIPE TOUCH NO CANVAS (gesture mobile) ──────────────────────────
+    let swipeX = 0, swipeY = 0;
+    canvas.addEventListener('touchstart', (e) => {
+      swipeX = e.touches[0].clientX;
+      swipeY = e.touches[0].clientY;
+    }, { passive: true });
+    canvas.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - swipeX;
+      const dy = e.changedTouches[0].clientY - swipeY;
+      if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return; // tap curto: ignora
+      if (Math.abs(dx) > Math.abs(dy)) {
+        sendDir(dx > 0 ? 'right' : 'left');
+      } else {
+        sendDir(dy > 0 ? 'down' : 'up');
+      }
+    }, { passive: true });
+
     requestAnimationFrame(animLoop);
   </script>
 </body>

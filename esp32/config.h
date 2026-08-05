@@ -56,12 +56,22 @@ enum LedPattern {
 };
 
 // ============================================================================
-// PROTOCOLO DE DELTAS BINÁRIO
+// MODO DEBUG — defina 0 para produção (elimina logs Serial com emojis)
+// ============================================================================
+#define DEBUG 1
+
+// ============================================================================
+// VETORES DE DIREÇÃO GLOBAIS — evita redeclarar em cada função
+// ============================================================================
+// Ordem: UP, DOWN, LEFT, RIGHT  (espelha o enum Direction)
+static const int DX[4] = {  0,  0, -1,  1 };
+static const int DY[4] = { -1,  1,  0,  0 };
+
+// ============================================================================
+// PROTOCOLO BINÁRIO FULL-STATE
 // ============================================================================
 #define MSG_FULL_STATE  0x01  // Estado completo — enviado na conexão e no re-sync
-#define MSG_DELTA_MOVE  0x02  // Cobra andou (2 bytes: tipo + direção)
-#define MSG_DELTA_EAT   0x03  // Cobra comeu (4 bytes: tipo + dir + food_x + food_y)
-#define MSG_GAME_EVENT  0x04  // Evento de jogo (3 bytes: tipo + evento + score_lo)
+#define MSG_GAME_EVENT  0x04  // Evento de jogo (4 bytes: tipo + evento + score_lo + score_hi)
 
 // Eventos de jogo (2º byte de MSG_GAME_EVENT)
 #define EVT_RESET       0x00

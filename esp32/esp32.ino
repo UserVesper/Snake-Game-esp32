@@ -52,16 +52,19 @@ void loop() {
     }
   }
 
-  // Log periódico de memória (a cada 3 segundos)
+  // Log periódico de memória (a cada 3 segundos) — apenas em DEBUG
+#if DEBUG
   static unsigned long lastHeapLogMs = 0;
   if (now - lastHeapLogMs >= 3000) {
     lastHeapLogMs = now;
-    uint32_t freeHeap = ESP.getFreeHeap();
+    uint32_t freeHeap  = ESP.getFreeHeap();
     uint32_t totalHeap = ESP.getHeapSize();
-    uint32_t usedHeap = totalHeap - freeHeap;
+    uint32_t usedHeap  = totalHeap - freeHeap;
     float usedPct = (float)usedHeap / totalHeap * 100.0f;
 
-    Serial.printf("[MEMÓRIA] Usada: %u KB / %u KB (%.1f%%) | Livre: %u KB | Mínimo Histórico: %u KB\n",
-                  usedHeap / 1024, totalHeap / 1024, usedPct, freeHeap / 1024, ESP.getMinFreeHeap() / 1024);
+    Serial.printf("[MEMORIA] Usada: %u KB / %u KB (%.1f%%) | Livre: %u KB | Min: %u KB\n",
+                  usedHeap / 1024, totalHeap / 1024, usedPct,
+                  freeHeap / 1024, ESP.getMinFreeHeap() / 1024);
   }
+#endif
 }

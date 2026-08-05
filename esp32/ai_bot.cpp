@@ -67,15 +67,12 @@ bool canReach(Point start, Point target, const Point* body, int bodyLen, bool tr
   int headIdx = 0;
   int tailIdx = 1;
 
-  const int dx[4] = { 0, 0, -1, 1 };
-  const int dy[4] = { -1, 1, 0, 0 };
-
   while (headIdx < tailIdx) {
     Point curr = s_bfsQueue[headIdx++];
 
     for (int i = 0; i < 4; i++) {
-      int nx = curr.x + dx[i];
-      int ny = curr.y + dy[i];
+      int nx = curr.x + DX[i];
+      int ny = curr.y + DY[i];
 
       if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) continue;
       if (s_visited[ny][nx]) continue;
@@ -166,12 +163,9 @@ bool findPathAStar(Point start, Point target, const Point* body, int bodyLen, bo
       break;
     }
 
-    const int dx[4] = { 0, 0, -1, 1 };
-    const int dy[4] = { -1, 1, 0, 0 };
-
     for (int i = 0; i < 4; i++) {
-      int nx = curr.x + dx[i];
-      int ny = curr.y + dy[i];
+      int nx = curr.x + DX[i];
+      int ny = curr.y + DY[i];
 
       if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) continue;
       if (s_nodes[ny][nx].inClosed) continue;
@@ -266,12 +260,10 @@ Direction getNextCycleDirection() {
   int nextIdx = (myIdx + 1) % (BOARD_SIZE * BOARD_SIZE);
 
   const Direction dirs[4] = { DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT };
-  const int dx[4] = { 0, 0, -1, 1 };
-  const int dy[4] = { -1, 1, 0, 0 };
 
   for (int i = 0; i < 4; i++) {
-    int nx = head.x + dx[i];
-    int ny = head.y + dy[i];
+    int nx = head.x + DX[i];
+    int ny = head.y + DY[i];
     if (nx >= 0 && nx < BOARD_SIZE && ny >= 0 && ny < BOARD_SIZE) {
       if (getCycleIndex(nx, ny) == nextIdx) {
         return dirs[i];
@@ -336,15 +328,13 @@ Direction getBestSurvivalMove() {
   Direction bestDir = direction;
 
   const Direction dirs[4] = { DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT };
-  const int dx[4] = { 0, 0, -1, 1 };
-  const int dy[4] = { -1, 1, 0, 0 };
 
   for (int i = 0; i < 4; i++) {
     Direction d = dirs[i];
     if (isOpposite(direction, d)) continue;
 
-    int nx = head.x + dx[i];
-    int ny = head.y + dy[i];
+    int nx = head.x + DX[i];
+    int ny = head.y + DY[i];
 
     if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) continue;
     if (cellOccupiedExceptTail(nx, ny)) continue;
@@ -369,14 +359,11 @@ bool runAdvancedAI() {
   Point head = snake[0];
   if (head.x == food.x && head.y == food.y) return false;
 
-
   // 1. MODO FILL (>= 300 pontos): Varredura sequencial perfeita via Ciclo Hamiltoniano
   if (score >= 300) {
     Direction cycleDir = getNextCycleDirection();
-    const int cdx[4] = { 0, 0, -1, 1 };
-    const int cdy[4] = { -1, 1, 0, 0 };
-    int cnx = head.x + cdx[cycleDir];
-    int cny = head.y + cdy[cycleDir];
+    int cnx = head.x + DX[cycleDir];
+    int cny = head.y + DY[cycleDir];
 
     if (cnx >= 0 && cnx < BOARD_SIZE && cny >= 0 && cny < BOARD_SIZE &&
         !cellOccupiedExceptTail(cnx, cny)) {
@@ -395,16 +382,14 @@ bool runAdvancedAI() {
   if (distHeadToTail == 0) distHeadToTail = N;
 
   const Direction dirs[4] = { DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT };
-  const int dx[4] = { 0, 0, -1, 1 };
-  const int dy[4] = { -1, 1, 0, 0 };
 
   Direction bestDir = direction;
   int bestDistToFood = N + 1;
   bool foundMove = false;
 
   for (int i = 0; i < 4; i++) {
-    int nx = head.x + dx[i];
-    int ny = head.y + dy[i];
+    int nx = head.x + DX[i];
+    int ny = head.y + DY[i];
 
     if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) continue;
     if (cellOccupiedExceptTail(nx, ny)) continue;
@@ -431,10 +416,8 @@ bool runAdvancedAI() {
   // 3. FALLBACK HAMILTONIANO: atalho não encontrou nenhuma célula válida.
   // Antes de usar o Flood Fill cego, tenta seguir o ciclo exato (seguro por definição).
   Direction cycleDir = getNextCycleDirection();
-  const int cdx2[4] = { 0, 0, -1, 1 };
-  const int cdy2[4] = { -1, 1, 0, 0 };
-  int cnx2 = head.x + cdx2[cycleDir];
-  int cny2 = head.y + cdy2[cycleDir];
+  int cnx2 = head.x + DX[cycleDir];
+  int cny2 = head.y + DY[cycleDir];
 
   if (cnx2 >= 0 && cnx2 < BOARD_SIZE && cny2 >= 0 && cny2 < BOARD_SIZE &&
       !cellOccupiedExceptTail(cnx2, cny2)) {

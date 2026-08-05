@@ -11,13 +11,10 @@ extern WebSocketsServer webSocket;
 extern bool usingSoftAP;
 
 void startSoftAP();
-void connectToWiFiOrStartAP();
 void printAccessLinks();
 
 void broadcastFullState();
 void broadcastFullStateTo(uint8_t clientNum);
-void broadcastDeltaMove(Direction dir);
-void broadcastDeltaEat(Direction dir);
 void broadcastGameEvent(uint8_t evt);
 
 void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length);
