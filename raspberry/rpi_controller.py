@@ -155,28 +155,31 @@ def websocket_thread():
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║  BOTÕES GPIO — CALLBACKS                                               ║
+# ║  BOTÕES GPIO — POLLING (compatível com Raspberry Pi OS Bookworm)       ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 speed_index = 1  # Começa em "Normal" (100ms)
 
+# Mapa: pino → (nome, função a executar)
+BUTTON_ACTIONS = {}
 
-def on_button_start(channel):
+
+def on_button_start():
     print("🟩 [BTN] Start")
     send_cmd("action:start")
 
 
-def on_button_pause(channel):
+def on_button_pause():
     print("⏸️  [BTN] Pause")
     send_cmd("action:pause")
 
 
-def on_button_restart(channel):
+def on_button_restart():
     print("🔁 [BTN] Restart")
     send_cmd("action:restart")
 
 
-def on_button_speed(channel):
+def on_button_speed():
     global speed_index
     speed_index = (speed_index + 1) % len(SPEED_PRESETS)
     name, ms = SPEED_PRESETS[speed_index]
@@ -185,30 +188,53 @@ def on_button_speed(channel):
 
 
 def setup_gpio():
-    """Configura os 4 botões GPIO com pull-up interno e detecção de borda."""
+    """Configura os 4 botões GPIO com pull-up interno (polling mode)."""
     GPIO.setmode(GPIO.BCM)
     GPIO.setwarnings(False)
 
-    buttons = {
-        PIN_START:   on_button_start,
-        PIN_PAUSE:   on_button_pause,
-        PIN_RESTART: on_button_restart,
-        PIN_SPEED:   on_button_speed,
+    global BUTTON_ACTIONS
+    BUTTON_ACTIONS = {
+        PIN_START:   ("Start",   on_button_start),
+        PIN_PAUSE:   ("Pause",   on_button_pause),
+        PIN_RESTART: ("Restart", on_button_restart),
+        PIN_SPEED:   ("Speed",   on_button_speed),
     }
 
-    for pin, callback in buttons.items():
+    for pin in BUTTON_ACTIONS:
         GPIO.setup(pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
-        GPIO.add_event_detect(
-            pin, GPIO.FALLING,
-            callback=callback,
-            bouncetime=DEBOUNCE_MS,
-        )
 
-    print("🎮 [GPIO] Botões configurados:")
-    print(f"    GPIO {PIN_START:2d} → Start")
-    print(f"    GPIO {PIN_PAUSE:2d} → Pause")
-    print(f"    GPIO {PIN_RESTART:2d} → Restart")
-    print(f"    GPIO {PIN_SPEED:2d} → Speed")
+    print("🎮 [GPIO] Botões configurados (polling mode):")
+    for pin, (name, _) in BUTTON_ACTIONS.items():
+        print(f"    GPIO {pin:2d} → {name}")
+
+
+def buttons_thread():
+    """
+    Thread de polling dos botões GPIO.
+    Usa detecção de transição HIGH→LOW com debounce manual.
+    Compatível com todas as versões do Raspberry Pi OS.
+    """
+    # Estado anterior de cada botão (True = solto, False = pressionado)
+    prev_state = {pin: True for pin in BUTTON_ACTIONS}
+    debounce_until = {pin: 0.0 for pin in BUTTON_ACTIONS}
+
+    while True:
+        now = time.time()
+        for pin, (name, action) in BUTTON_ACTIONS.items():
+            # Pula se ainda está no período de debounce
+            if now < debounce_until[pin]:
+                continue
+
+            current = GPIO.input(pin)  # True = solto (pull-up), False = pressionado
+
+            # Detecta transição: solto → pressionado (borda de descida)
+            if prev_state[pin] and not current:
+                action()
+                debounce_until[pin] = now + (DEBOUNCE_MS / 1000.0)
+
+            prev_state[pin] = current
+
+        time.sleep(0.02)  # Poll a cada 20ms (responsivo sem gastar CPU)
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -293,7 +319,7 @@ def main():
 
     signal.signal(signal.SIGINT, signal_handler)
 
-    # 1) Configura GPIO (botões com interrupt)
+    # 1) Configura GPIO (botões com polling)
     setup_gpio()
 
     # 2) Inicializa ADC (joystick)
@@ -310,11 +336,15 @@ def main():
         GPIO.cleanup()
         sys.exit(1)
 
-    # 3) Inicia thread do joystick
+    # 3) Inicia thread de polling dos botões
+    btn_thread = threading.Thread(target=buttons_thread, daemon=True)
+    btn_thread.start()
+
+    # 4) Inicia thread do joystick
     joy = threading.Thread(target=joystick_thread, args=(adc,), daemon=True)
     joy.start()
 
-    # 4) Inicia thread do WebSocket (auto-reconnect) — roda em loop infinito
+    # 5) Inicia thread do WebSocket (auto-reconnect) — roda em loop infinito
     ws_thread = threading.Thread(target=websocket_thread, daemon=True)
     ws_thread.start()
 
