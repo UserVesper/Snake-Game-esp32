@@ -1,0 +1,95 @@
+# 🐍 Snake Game — Controlador Raspberry Pi 3
+
+Controlador físico para o Snake Game rodando na ESP32-C3.  
+Usa a **Freenove Projects Board v1.2** com joystick analógico e botões GPIO.
+
+## 🔌 Hardware
+
+| Componente | Conexão | Função |
+|------------|---------|--------|
+| **Joystick** (eixo X) | ADS7830 CH0 (I2C) | Esquerda / Direita |
+| **Joystick** (eixo Y) | ADS7830 CH1 (I2C) | Cima / Baixo |
+| **Botão 1** | GPIO 16 | Start (começar jogo) |
+| **Botão 2** | GPIO 21 | Pause (pausar / retomar) |
+| **Botão 3** | GPIO 26 | Restart (reiniciar jogo) |
+| **Botão 4** | GPIO 20 | Speed (ciclo: Lento → Normal → Rápido → Turbo) |
+
+## ⚡ Setup Rápido
+
+### 1. Configurar WiFi + I2C + Dependências (uma única vez)
+
+```bash
+cd raspberry/
+sudo bash setup_wifi.sh
+```
+
+Esse script:
+- Configura o Raspberry Pi para conectar na rede `Snake_ESP32_C3`
+- Habilita a interface I2C (necessária para o ADC do joystick)
+- Instala as dependências Python (`RPi.GPIO`, `smbus2`, `websocket-client`)
+
+### 2. Verificar o ADC
+
+```bash
+i2cdetect -y 1
+```
+
+Deve mostrar o endereço `0x48` (ADS7830).
+
+### 3. Executar o Controlador
+
+```bash
+python3 rpi_controller.py
+```
+
+## 🎮 Como Funciona
+
+```
+┌──────────────────────┐         WiFi (AP)         ┌──────────────┐
+│   Raspberry Pi 3     │ ◄─────────────────────────►│   ESP32-C3   │
+│   + Freenove Board   │     WebSocket :81          │  Snake Game  │
+│                      │     (texto: dir:up, etc.)  │   Server     │
+│  [Joystick] → ADC    │                            │              │
+│  [Botões]  → GPIO    │                            │  [Display]   │
+└──────────────────────┘                            └──────────────┘
+```
+
+1. A ESP32 cria uma rede WiFi (`Snake_ESP32_C3`)
+2. O Raspberry Pi conecta nessa rede
+3. O script abre uma conexão WebSocket para `ws://192.168.4.1:81`
+4. Leituras do joystick e botões são convertidas em comandos texto (`dir:up`, `action:start`, etc.)
+5. Os comandos são enviados via WebSocket — o mesmo protocolo usado pelo browser
+
+## 🔧 Personalização
+
+Edite as constantes no início de `rpi_controller.py`:
+
+| Constante | Padrão | Descrição |
+|-----------|--------|-----------|
+| `DEAD_ZONE` | 40 | Zona morta do joystick (↑ = menos sensível) |
+| `JOY_POLL_S` | 0.08 | Intervalo de leitura do joystick (segundos) |
+| `DEBOUNCE_MS` | 200 | Debounce dos botões (ms) |
+| `SPEED_PRESETS` | 200/100/50/20 | Velocidades do ciclo (ms por step) |
+
+## 🐛 Troubleshooting
+
+| Problema | Solução |
+|----------|---------|
+| `i2cdetect` não mostra `0x48` | `sudo raspi-config` → Interface Options → I2C → Enable |
+| Erro `ConnectionRefused` no WebSocket | Verifique se a ESP32 está ligada e o WiFi ativo |
+| Joystick "pula" direções | Aumente `DEAD_ZONE` (ex: 50 ou 60) |
+| Botão não responde | Verifique a fiação e aumente `DEBOUNCE_MS` |
+| `ModuleNotFoundError: smbus2` | `pip3 install smbus2` |
+
+## 📝 Protocolo WebSocket (referência)
+
+| Comando | Ação |
+|---------|------|
+| `dir:up` / `dir:down` / `dir:left` / `dir:right` | Muda direção da cobra |
+| `action:start` | Inicia o jogo |
+| `action:pause` | Pausa / retoma |
+| `action:restart` | Reinicia o jogo |
+| `action:speed:N` | Define velocidade (N = 5 a 500 ms) |
+| `action:toggle_ai` | Liga/desliga modo IA |
+| `action:toggle_reverse` | Liga/desliga modo reverso |
+| `sync` | Solicita re-sync do estado completo |
