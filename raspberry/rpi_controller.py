@@ -82,8 +82,13 @@ def get_current_ssid():
 def ensure_wifi():
     """
     Garante que o Raspberry Pi está conectado ao WiFi da ESP32.
-    Usa nmcli (NetworkManager) para conectar automaticamente.
+    Estratégia (em ordem):
+      1. Já está conectado → pula
+      2. Conexão salva existe → nmcli con up
+      3. Cria arquivo .nmconnection manualmente (contorna bug do nmcli)
     """
+    NM_CONN_PATH = f"/etc/NetworkManager/system-connections/{WIFI_SSID}.nmconnection"
+
     current = get_current_ssid()
     if current == WIFI_SSID:
         print(f"📶 [WIFI] Já conectado em '{WIFI_SSID}'")
@@ -91,7 +96,7 @@ def ensure_wifi():
 
     print(f"📶 [WIFI] Rede atual: '{current or 'nenhuma'}' → Conectando em '{WIFI_SSID}'...")
 
-    # Tenta ativar conexão já salva
+    # ── Tentativa 1: ativar conexão já salva ──────────────────────────────
     try:
         result = subprocess.run(
             ["sudo", "nmcli", "con", "up", WIFI_SSID],
@@ -99,51 +104,67 @@ def ensure_wifi():
         )
         if result.returncode == 0:
             print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
-            time.sleep(2)  # Aguarda IP ser atribuído
+            time.sleep(2)
             return True
     except Exception:
         pass
 
-    # Conexão não existe → cria e conecta
-    print(f"🔧 [WIFI] Criando conexão para '{WIFI_SSID}'...")
+    # ── Tentativa 2: criar arquivo .nmconnection manualmente ──────────────
+    # Contorna o bug "key-mgmt property is missing" do nmcli no RPi OS Bookworm
+    print(f"🔧 [WIFI] Criando arquivo de conexão em {NM_CONN_PATH}...")
     try:
-        # Remove conexão antiga com mesmo nome (se existir)
+        conn_content = f"""[connection]
+id={WIFI_SSID}
+type=wifi
+autoconnect=true
+autoconnect-priority=10
+
+[wifi]
+ssid={WIFI_SSID}
+mode=infrastructure
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk={WIFI_PASSWORD}
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=disabled
+"""
+        # Escreve o arquivo de conexão
         subprocess.run(
-            ["sudo", "nmcli", "con", "delete", WIFI_SSID],
+            ["sudo", "bash", "-c", f"cat > {NM_CONN_PATH} << 'NMEOF'\n{conn_content}NMEOF"],
+            capture_output=True, text=True, timeout=5
+        )
+        # Permissão obrigatória (600)
+        subprocess.run(
+            ["sudo", "chmod", "600", NM_CONN_PATH],
+            capture_output=True, text=True, timeout=5
+        )
+        # Recarrega e ativa
+        subprocess.run(
+            ["sudo", "nmcli", "con", "reload"],
             capture_output=True, text=True, timeout=10
         )
-        # Cria nova conexão com senha
+        time.sleep(1)
         result = subprocess.run(
-            ["sudo", "nmcli", "dev", "wifi", "connect", WIFI_SSID,
-             "password", WIFI_PASSWORD, "ifname", "wlan0"],
-            capture_output=True, text=True, timeout=20
+            ["sudo", "nmcli", "con", "up", WIFI_SSID],
+            capture_output=True, text=True, timeout=15
         )
         if result.returncode == 0:
             print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
             time.sleep(2)
             return True
         else:
-            print(f"⚠️  [WIFI] nmcli falhou: {result.stderr.strip()}")
-            # Fallback: tenta com con add explícito
-            subprocess.run(
-                ["sudo", "nmcli", "con", "add", "type", "wifi", "ifname", "wlan0",
-                 "ssid", WIFI_SSID, "wifi-sec.key-mgmt", "wpa-psk",
-                 "wifi-sec.psk", WIFI_PASSWORD],
-                capture_output=True, text=True, timeout=10
-            )
-            result = subprocess.run(
-                ["sudo", "nmcli", "con", "up", WIFI_SSID],
-                capture_output=True, text=True, timeout=15
-            )
-            if result.returncode == 0:
-                print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
-                time.sleep(2)
-                return True
+            print(f"⚠️  [WIFI] Falha ao ativar: {result.stderr.strip()}")
     except Exception as e:
-        print(f"❌ [WIFI] Erro: {e}")
+        print(f"❌ [WIFI] Erro ao criar conexão: {e}")
 
     print(f"❌ [WIFI] Não foi possível conectar em '{WIFI_SSID}'.")
-    print(f"   Conecte manualmente: sudo nmcli dev wifi connect \"{WIFI_SSID}\" password \"{WIFI_PASSWORD}\"")
+    print(f"   Tente manualmente:")
+    print(f"   sudo nmcli con reload && sudo nmcli con up {WIFI_SSID}")
     return False
 
 

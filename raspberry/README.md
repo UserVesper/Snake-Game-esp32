@@ -30,24 +30,40 @@ Esse script:
 - Habilita a interface I2C (necessária para o ADC do joystick)
 - Instala as dependências Python (`RPi.GPIO`, `smbus2`, `websocket-client`)
 
-**Opção B — Configuração manual do WiFi:**
+**Opção B — Configuração manual do WiFi (se o script falhar):**
 
-> ⚠️ **O script Python NÃO conecta ao WiFi automaticamente.** O Raspberry Pi precisa estar conectado à rede da ESP32 **antes** de executar o controlador.
+> ⚠️ O script `rpi_controller.py` tenta conectar automaticamente ao WiFi da ESP32 ao iniciar. Se falhar, use os comandos abaixo manualmente.
 
 ```bash
-# Adiciona a rede da ESP32 ao wpa_supplicant
-sudo bash -c 'cat >> /etc/wpa_supplicant/wpa_supplicant.conf << EOF
+# Cria o arquivo de conexão (contorna bug do nmcli no RPi OS Bookworm)
+sudo bash -c 'cat > /etc/NetworkManager/system-connections/Snake_ESP32_C3.nmconnection << EOF
+[connection]
+id=Snake_ESP32_C3
+type=wifi
+autoconnect=true
+autoconnect-priority=10
 
-network={
-    ssid="Snake_ESP32_C3"
-    psk="12345678"
-    key_mgmt=WPA-PSK
-    priority=10
-}
+[wifi]
+ssid=Snake_ESP32_C3
+mode=infrastructure
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=12345678
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=disabled
 EOF'
 
-# Recarrega a configuração WiFi
-sudo wpa_cli -i wlan0 reconfigure
+# Permissão obrigatória
+sudo chmod 600 /etc/NetworkManager/system-connections/Snake_ESP32_C3.nmconnection
+
+# Recarrega e ativa
+sudo nmcli con reload
+sudo nmcli con up Snake_ESP32_C3
 ```
 
 **Diagnóstico — Verificar conexão WiFi:**
