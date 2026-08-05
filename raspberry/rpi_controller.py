@@ -21,6 +21,7 @@ import time
 import threading
 import signal
 import sys
+import subprocess
 
 import RPi.GPIO as GPIO
 import smbus2 as smbus
@@ -30,8 +31,13 @@ import websocket
 # ║  CONFIGURAÇÃO                                                           ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
+# --- WiFi da ESP32 (Access Point) ------------------------------------------
+WIFI_SSID      = "Snake_ESP32_C3"
+WIFI_PASSWORD  = "12345678"
+ESP32_IP       = "192.168.4.1"
+
 # --- Conexão WebSocket (ESP32 Access Point) --------------------------------
-ESP32_WS_URL   = "ws://192.168.4.1:81"
+ESP32_WS_URL   = f"ws://{ESP32_IP}:81"
 RECONNECT_DELAY = 3       # Segundos entre tentativas de reconexão
 
 # --- Botões GPIO (BCM) → Ações do jogo ------------------------------------
@@ -57,6 +63,89 @@ SPEED_PRESETS = [
     ("Rápido",  50),
     ("Turbo",   20),
 ]
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║  WIFI — CONEXÃO AUTOMÁTICA VIA NMCLI                                   ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+
+def get_current_ssid():
+    """Retorna o SSID da rede WiFi atual, ou None se desconectado."""
+    try:
+        result = subprocess.run(
+            ["iwgetid", "-r"], capture_output=True, text=True, timeout=5
+        )
+        return result.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def ensure_wifi():
+    """
+    Garante que o Raspberry Pi está conectado ao WiFi da ESP32.
+    Usa nmcli (NetworkManager) para conectar automaticamente.
+    """
+    current = get_current_ssid()
+    if current == WIFI_SSID:
+        print(f"📶 [WIFI] Já conectado em '{WIFI_SSID}'")
+        return True
+
+    print(f"📶 [WIFI] Rede atual: '{current or 'nenhuma'}' → Conectando em '{WIFI_SSID}'...")
+
+    # Tenta ativar conexão já salva
+    try:
+        result = subprocess.run(
+            ["sudo", "nmcli", "con", "up", WIFI_SSID],
+            capture_output=True, text=True, timeout=15
+        )
+        if result.returncode == 0:
+            print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
+            time.sleep(2)  # Aguarda IP ser atribuído
+            return True
+    except Exception:
+        pass
+
+    # Conexão não existe → cria e conecta
+    print(f"🔧 [WIFI] Criando conexão para '{WIFI_SSID}'...")
+    try:
+        # Remove conexão antiga com mesmo nome (se existir)
+        subprocess.run(
+            ["sudo", "nmcli", "con", "delete", WIFI_SSID],
+            capture_output=True, text=True, timeout=10
+        )
+        # Cria nova conexão com senha
+        result = subprocess.run(
+            ["sudo", "nmcli", "dev", "wifi", "connect", WIFI_SSID,
+             "password", WIFI_PASSWORD, "ifname", "wlan0"],
+            capture_output=True, text=True, timeout=20
+        )
+        if result.returncode == 0:
+            print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
+            time.sleep(2)
+            return True
+        else:
+            print(f"⚠️  [WIFI] nmcli falhou: {result.stderr.strip()}")
+            # Fallback: tenta com con add explícito
+            subprocess.run(
+                ["sudo", "nmcli", "con", "add", "type", "wifi", "ifname", "wlan0",
+                 "ssid", WIFI_SSID, "wifi-sec.key-mgmt", "wpa-psk",
+                 "wifi-sec.psk", WIFI_PASSWORD],
+                capture_output=True, text=True, timeout=10
+            )
+            result = subprocess.run(
+                ["sudo", "nmcli", "con", "up", WIFI_SSID],
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                print(f"✅ [WIFI] Conectado em '{WIFI_SSID}'!")
+                time.sleep(2)
+                return True
+    except Exception as e:
+        print(f"❌ [WIFI] Erro: {e}")
+
+    print(f"❌ [WIFI] Não foi possível conectar em '{WIFI_SSID}'.")
+    print(f"   Conecte manualmente: sudo nmcli dev wifi connect \"{WIFI_SSID}\" password \"{WIFI_PASSWORD}\"")
+    return False
+
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
 # ║  ADS7830 — LEITURA DO ADC VIA I2C                                      ║
@@ -318,6 +407,11 @@ def main():
     print()
 
     signal.signal(signal.SIGINT, signal_handler)
+
+    # 0) Conecta ao WiFi da ESP32 (se necessário)
+    if not ensure_wifi():
+        print("⚠️  Continuando sem WiFi — o WebSocket tentará reconectar automaticamente.")
+        print()
 
     # 1) Configura GPIO (botões com polling)
     setup_gpio()
