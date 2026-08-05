@@ -18,6 +18,8 @@ Usa a **Freenove Projects Board v1.2** com joystick analógico e botões GPIO.
 
 ### 1. Configurar WiFi + I2C + Dependências (uma única vez)
 
+**Opção A — Script automático:**
+
 ```bash
 cd raspberry/
 sudo bash setup_wifi.sh
@@ -27,6 +29,39 @@ Esse script:
 - Configura o Raspberry Pi para conectar na rede `Snake_ESP32_C3`
 - Habilita a interface I2C (necessária para o ADC do joystick)
 - Instala as dependências Python (`RPi.GPIO`, `smbus2`, `websocket-client`)
+
+**Opção B — Configuração manual do WiFi:**
+
+> ⚠️ **O script Python NÃO conecta ao WiFi automaticamente.** O Raspberry Pi precisa estar conectado à rede da ESP32 **antes** de executar o controlador.
+
+```bash
+# Adiciona a rede da ESP32 ao wpa_supplicant
+sudo bash -c 'cat >> /etc/wpa_supplicant/wpa_supplicant.conf << EOF
+
+network={
+    ssid="Snake_ESP32_C3"
+    psk="12345678"
+    key_mgmt=WPA-PSK
+    priority=10
+}
+EOF'
+
+# Recarrega a configuração WiFi
+sudo wpa_cli -i wlan0 reconfigure
+```
+
+**Diagnóstico — Verificar conexão WiFi:**
+
+```bash
+# Em qual rede o Raspberry Pi está conectado?
+iwgetid
+
+# Consegue alcançar a ESP32?
+ping -c 3 192.168.4.1
+```
+
+- Se `iwgetid` mostrar `Snake_ESP32_C3` e o ping responder → WiFi OK ✅
+- Se o ping falhar → o Raspberry Pi não está na rede da ESP32
 
 ### 2. Verificar o ADC
 
@@ -39,8 +74,10 @@ Deve mostrar o endereço `0x48` (ADS7830).
 ### 3. Executar o Controlador
 
 ```bash
-python3 rpi_controller.py
+sudo python3 rpi_controller.py
 ```
+
+> Precisa de `sudo` para acesso aos GPIOs. Ao iniciar, o terminal deve mostrar `🟢 [WS] Conectado à ESP32!`. Se ficar em loop `🔄 Reconectando...`, verifique o WiFi com os comandos acima.
 
 ## 🎮 Como Funciona
 
