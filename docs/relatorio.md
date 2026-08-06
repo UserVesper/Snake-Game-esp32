@@ -488,3 +488,109 @@ Em Windows, compilar o desktop com avisos habilitados. Na Arduino IDE, registrar
 ## 11. Conclusão
 
 O projeto já demonstra integração entre jogo, firmware, rede e interface web, mas a implementação não deve ser confundida com toda a arquitetura prevista nos relatórios anteriores. A linha de base migrou a execução da Raspberry Pi 3B para o ESP32-C3, preservando C++ e simplificando a aquisição analógica. Para as próximas semanas, a Raspberry Pi 3B volta ao desenho em um papel complementar e delimitado: hospedar os controles direcionais por quatro botões ou por um joystick, aproveitando o kit Freenove, e encaminhar esses comandos ao ESP32-C3. A lógica, o estado autoritativo e eventuais botões de estado, como reset, permanecem designados e executados no ESP32-C3. Essa arquitetura híbrida, combinada a filas, tarefa periódica do jogo e gerenciadores de entrada, sensores e saídas, oferece uma evolução coerente sem criar duas autoridades nem comprometer reatividade e previsibilidade.
+
+# Relatório da Semana 2 — Evolução do Snake Game para ESP32-C3
+
+## 1. Resumo da semana
+
+Na Semana 2, o trabalho concentrou-se na reorganização do firmware, na redução do custo de processamento e memória, na correção do comportamento da inteligência artificial, na persistência do recorde e no aprimoramento da interface web. Também foram criados os arquivos necessários para integrar uma Raspberry Pi 3B como controle físico. Embora o software dessa integração esteja presente no repositório, os testes realizados ainda não resultaram em uma comunicação funcional entre as placas.
+
+## 2. Reformulação da arquitetura e modularização
+
+O arquivo monolítico `esp32.ino`, que possuía aproximadamente 1.943 linhas, foi reduzido a um ponto de entrada responsável essencialmente por `setup()` e `loop()`. As demais responsabilidades foram distribuídas entre sete módulos especializados:
+
+| Arquivo ou módulo | Responsabilidade |
+|---|---|
+| `esp32.ino` | Inicialização da placa e laço principal de execução. |
+| `config.h` | Parâmetros globais, enums, macros e vetores de direção `DX` e `DY`. |
+| `game_logic.h/.cpp` | Laço do jogo, colisões, geração da comida, pontuação e modo reverso. |
+| `ai_bot.h/.cpp` | Algoritmos A*, BFS, Ciclo Hamiltoniano e Flood Fill usados pelo robô jogador. |
+| `network_manager.h/.cpp` | Servidor HTTP, WebSocket e Access Point Wi-Fi. |
+| `led_control.h/.cpp` | Padrões de iluminação do LED integrado à placa. |
+| `buttons.h/.cpp` | Debounce e tratamento dos botões físicos. |
+| `web_page.h` | Interface web completa armazenada e servida por `PROGMEM`. |
+
+Essa divisão reduz o acoplamento do sketch principal e organiza o código por responsabilidade, facilitando manutenção, diagnóstico e evolução dos componentes.
+
+## 3. Otimizações de desempenho e memória
+
+### 3.1 Grid de ocupação com acesso O(1)
+
+Foi adicionado o buffer `s_occupiedGrid[24][24]`, com 576 posições, para representar diretamente as células ocupadas pela cobra. Com isso, `cellHasSnake()` deixou de percorrer linearmente todos os segmentos e passou a consultar a ocupação em tempo constante, O(1).
+
+O grid é reconstruído antes da decisão da IA, após cada atualização da cobra e depois da inversão do corpo no modo reverso, mantendo a estrutura auxiliar sincronizada com o estado oficial do jogo.
+
+### 3.2 Geração otimizada da comida
+
+A função `spawnFood()` passou a percorrer o tabuleiro uma única vez, coletando as posições livres em um buffer e escolhendo uma delas aleatoriamente. A complexidade foi reduzida para O(`BOARD_SIZE²`), eliminando, no pior caso registrado, aproximadamente 330 mil comparações por fruta.
+
+### 3.3 Serialização e limpeza do código
+
+A criação do pacote binário de estado completo foi centralizada na função auxiliar `buildFullStatePacket()`, em `network_manager.cpp`. Assim, o envio por broadcast e o envio direcionado a um cliente utilizam a mesma rotina de serialização.
+
+O código morto relacionado aos deltas binários `MSG_DELTA_MOVE` e `MSG_DELTA_EAT` foi removido. Logs seriais e métricas de heap também passaram a ser controlados pela diretiva `#if DEBUG`, permitindo excluí-los da compilação de produção.
+
+## 4. Correções e ajustes da inteligência artificial
+
+Foi corrigido um comportamento em que o bot podia se destruir nos cantos do tabuleiro por volta de 22 pontos. Entre a estratégia de atalhos e o Flood Fill de emergência, foi adicionado um fallback que obriga a IA a seguir exatamente o próximo passo do Ciclo Hamiltoniano quando esse movimento for válido. Isso evita que o encerramento de uma janela de atalho leve diretamente a uma escolha insegura do Flood Fill.
+
+Também foram realizados os seguintes ajustes:
+
+- reconstrução do grid de ocupação antes de cada decisão da IA;
+- nova sincronização do grid depois da inversão da cobra no modo reverso;
+- inicialização correta de `s_aiStartMs` antes de executar a IA, garantindo a medição adequada de seu orçamento de tempo.
+
+## 5. Persistência do recorde em NVS
+
+A biblioteca `<Preferences.h>` foi integrada ao firmware para armazenar `bestScore` na memória flash não volátil do ESP32-C3. O valor é carregado ao reiniciar o estado do jogo e atualizado quando a partida termina com um novo recorde. Dessa forma, a maior pontuação deixa de ser limitada à sessão atual e permanece disponível após desligar ou reiniciar a placa.
+
+## 6. Melhorias da interface web
+
+A interface embarcada recebeu três aprimoramentos principais:
+
+1. **Controle por swipe:** gestos de deslizar diretamente sobre o Canvas são convertidos em comandos direcionais, melhorando o uso em dispositivos móveis.
+2. **Indicador de WebSocket:** um ponto no cabeçalho informa visualmente se o navegador está conectado ou desconectado do ESP32-C3.
+3. **Efeito ao pontuar:** a coleta da comida dispara uma animação de anel brilhante e expansivo ao redor da maçã.
+
+## 7. Plano de fundo embarcado
+
+Foi incluído suporte a uma imagem ou GIF de fundo sem ocupar a SRAM com o arquivo completo:
+
+- `background.h` armazena o conteúdo convertido para Base64 na memória flash por meio de `PROGMEM`;
+- a macro `ENABLE_BACKGROUND_IMAGE`, em `config.h`, permite excluir o recurso em compilações de teste e reduzir o tempo de compilação;
+- a rota HTTP `/bg` entrega o conteúdo Base64 ao navegador;
+- o JavaScript de `web_page.h` detecta GIF, PNG ou JPEG, monta o Data URI correspondente e aplica a imagem ao contêiner do tabuleiro com posicionamento central e preenchimento proporcional;
+- nas telas inicial e de pausa, o Canvas se torna transparente para permitir a visualização do plano de fundo.
+
+## 8. Arquivos para integração com Raspberry Pi 3B
+
+### 8.1 `rpi_controller.py`
+
+O script principal criado para a Raspberry Pi contempla:
+
+- leitura dos eixos X e Y do joystick pelo conversor ADC I2C ADS7830, nos canais CH0 e CH1;
+- aplicação de zona morta e histerese para converter os valores analógicos em comandos de cima, baixo, esquerda e direita;
+- botão Start no GPIO 16;
+- botão Pause no GPIO 21;
+- botão Restart no GPIO 26;
+- botão Speed no GPIO 20, alternando entre as velocidades Lento, Normal, Rápido e Turbo;
+- conexão com `ws://192.168.4.1:81/` e envio dos comandos pelo mesmo protocolo textual utilizado pelo navegador;
+- tentativas automáticas de reconexão ao Wi-Fi do ESP32-C3 e ao WebSocket após perda de sinal.
+
+### 8.2 `setup_wifi.sh`
+
+O script de instalação foi preparado para:
+
+- configurar no NetworkManager as credenciais do Access Point `Snake_ESP32_C3`;
+- habilitar a interface I2C por meio de `raspi-config`;
+- instalar as dependências Python necessárias ao controlador.
+
+### 8.3 Estado da integração
+
+Apesar da criação dos scripts e da definição das conexões, a integração com a Raspberry Pi ainda não funcionou durante a Semana 2. Portanto, essa parte deve ser considerada implementada apenas em software e pendente de diagnóstico, teste em hardware e validação da comunicação ponta a ponta. Não há evidência suficiente para marcar o requisito RF14 ou os casos de teste CT16 e CT17 da Semana 1 como concluídos.
+
+## 9. Conclusão da Semana 2
+
+A segunda semana transformou o protótipo monolítico em uma base de código modular, reduziu operações custosas no tabuleiro, consolidou o protocolo de estado completo, tornou o recorde persistente e ampliou a experiência da interface web. As correções da IA aumentaram a segurança de navegação, especialmente nos cantos, enquanto o suporte a imagem de fundo passou a aproveitar a memória flash do microcontrolador.
+
+A integração com a Raspberry Pi avançou na preparação do software, da pinagem e da instalação automática, mas permanece incompleta por não ter funcionado nos testes realizados. A próxima etapa deve priorizar o diagnóstico do Wi-Fi, do I2C/ADS7830 e do WebSocket, seguido por testes separados de cada fonte de entrada antes da validação integrada.
