@@ -7,8 +7,8 @@ Usa a **Freenove Projects Board v1.2** com joystick analógico e botões GPIO.
 
 | Componente | Conexão | Função |
 |------------|---------|--------|
-| **Joystick** (eixo X) | ADS7830 CH0 (I2C) | Esquerda / Direita |
-| **Joystick** (eixo Y) | ADS7830 CH1 (I2C) | Cima / Baixo |
+| **Joystick** (eixo X) | ADS7830 CH5 (I2C) | Esquerda / Direita |
+| **Joystick** (eixo Y) | ADS7830 CH6 (I2C) | Cima / Baixo |
 | **Botão 1** | GPIO 16 | Start (começar jogo) |
 | **Botão 2** | GPIO 21 | Pause (pausar / retomar) |
 | **Botão 3** | GPIO 26 | Restart (reiniciar jogo) |
@@ -87,13 +87,25 @@ i2cdetect -y 1
 
 Deve mostrar o endereço `0x48` (ADS7830).
 
+Com o joystick solto, teste as leituras antes de abrir o jogo:
+
+```bash
+sudo python3 rpi_controller.py --joystick-test
+```
+
+O centro deve ficar próximo de `128`. Ao mover o joystick, os canais `CH5` e
+`CH6` devem se aproximar de `0` ou `255`, e o terminal deve indicar `left`,
+`right`, `up` ou `down`. Esse teste não precisa do ESP32 nem do Wi-Fi.
+
 ### 3. Executar o Controlador
 
 ```bash
 sudo python3 rpi_controller.py
 ```
 
-> Precisa de `sudo` para acesso aos GPIOs. Ao iniciar, o terminal deve mostrar `🟢 [WS] Conectado à ESP32!`. Se ficar em loop `🔄 Reconectando...`, verifique o WiFi com os comandos acima.
+> Precisa de `sudo` para acesso aos GPIOs. Deixe o joystick solto durante a
+> calibração inicial. O terminal deve mostrar `🟢 [WS] Conectado à ESP32!`.
+> Se ficar em loop `🔄 Reconectando...`, verifique o Wi-Fi com os comandos acima.
 
 ## 🎮 Como Funciona
 
@@ -120,7 +132,8 @@ Edite as constantes no início de `rpi_controller.py`:
 | Constante | Padrão | Descrição |
 |-----------|--------|-----------|
 | `DEAD_ZONE` | 40 | Zona morta do joystick (↑ = menos sensível) |
-| `JOY_POLL_S` | 0.08 | Intervalo de leitura do joystick (segundos) |
+| `JOY_POLL_S` | 0.02 | Intervalo de leitura do joystick (segundos) |
+| `JOYSTICK_INVERT_X/Y` | `False` | Inverte um eixo caso a orientação física seja diferente |
 | `DEBOUNCE_MS` | 200 | Debounce dos botões (ms) |
 | `SPEED_PRESETS` | 200/100/50/20 | Velocidades do ciclo (ms por step) |
 
@@ -129,6 +142,8 @@ Edite as constantes no início de `rpi_controller.py`:
 | Problema | Solução |
 |----------|---------|
 | `i2cdetect` não mostra `0x48` | `sudo raspi-config` → Interface Options → I2C → Enable |
+| ADC aparece, mas o joystick não muda | Use `--joystick-test`; o joystick integrado deve variar em CH5/CH6, não CH0/CH1 |
+| Direções estão invertidas | Confirme no teste e altere somente `JOYSTICK_INVERT_X` ou `JOYSTICK_INVERT_Y` para `True` |
 | Erro `ConnectionRefused` no WebSocket | Verifique se a ESP32 está ligada e o WiFi ativo |
 | Joystick "pula" direções | Aumente `DEAD_ZONE` (ex: 50 ou 60) |
 | Botão não responde | Verifique a fiação e aumente `DEBOUNCE_MS` |
@@ -146,3 +161,13 @@ Edite as constantes no início de `rpi_controller.py`:
 | `action:toggle_ai` | Liga/desliga modo IA |
 | `action:toggle_reverse` | Liga/desliga modo reverso |
 | `sync` | Solicita re-sync do estado completo |
+
+## Observações da Freenove Projects Board
+
+- Mantenha o `Power Switch` da placa em `ON`.
+- O joystick integrado já está ligado ao ADS7830; não precisa de jumpers extras.
+- CH0 e CH1 pertencem a outros sensores da placa. O joystick usa exclusivamente
+  CH5 para X e CH6 para Y.
+- Durante o primeiro teste do jogo, deixe o modo IA desligado. A cobra começa
+  indo para a direita, portanto um comando imediato para a esquerda é rejeitado
+  pelo firmware para impedir uma inversão de 180 graus.

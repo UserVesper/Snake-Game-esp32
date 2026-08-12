@@ -17,6 +17,7 @@
 ═══════════════════════════════════════════════════════════════════════════════
 """
 
+import argparse
 import time
 import threading
 import signal
@@ -48,13 +49,19 @@ PIN_SPEED   = 20   # Alternar velocidade
 
 DEBOUNCE_MS = 200  # Debounce de botões (ms)
 
-# --- Joystick (ADS7830 ADC via I2C) ----------------------------------------
+# --- Joystick integrado da Freenove Projects Board v1.2 --------------------
 I2C_BUS       = 1       # /dev/i2c-1
-ADC_ADDRESS   = 0x48    # Endereço I2C padrão do ADS7830
-JOYSTICK_X_CH = 0       # Canal ADC para eixo X
-JOYSTICK_Y_CH = 1       # Canal ADC para eixo Y
+ADC_ADDRESS   = 0x48    # Endereço I2C do ADS7830 integrado
+JOYSTICK_X_CH = 5       # Ligação fixa da placa: eixo X → ADS7830 CH5
+JOYSTICK_Y_CH = 6       # Ligação fixa da placa: eixo Y → ADS7830 CH6
+JOY_CENTER    = 128     # Centro nominal do ADC de 8 bits
 DEAD_ZONE     = 40      # Zona morta central (128 ± 40 → sem movimento)
-JOY_POLL_S    = 0.08    # Intervalo de leitura do joystick (80ms)
+JOY_POLL_S    = 0.02    # Lê o joystick a cada 20 ms
+JOY_REPEAT_S  = 0.10    # Repete uma direção mantida para tolerar perdas/rejeições
+
+# Altere somente se o diagnóstico mostrar algum eixo fisicamente invertido.
+JOYSTICK_INVERT_X = False
+JOYSTICK_INVERT_Y = False
 
 # --- Velocidades disponíveis (ciclo) ---------------------------------------
 SPEED_PRESETS = [
@@ -188,10 +195,14 @@ class ADS7830:
           Bits 6-4 : Seleção de canal (mapeamento não-linear do datasheet)
           Bits 3-2 : PD1/PD0 = 01 (referência interna OFF, ADC ON)
         """
-        # Mapeamento de canal conforme datasheet do ADS7830
+        if not 0 <= channel <= 7:
+            raise ValueError(f"Canal ADS7830 inválido: {channel}")
+
+        # Mapeamento de canal conforme o datasheet do ADS7830. read_byte_data()
+        # envia o comando e faz a leitura na mesma transação SMBus, como na
+        # biblioteca ADCDevice oficial usada nos exemplos da Freenove.
         command = 0x84 | (((channel << 2 | channel >> 1) & 0x07) << 4)
-        self.bus.write_byte(self.address, command)
-        return self.bus.read_byte(self.address)
+        return self.bus.read_byte_data(self.address, command)
 
     def close(self):
         self.bus.close()
@@ -205,15 +216,18 @@ ws_app = None
 ws_connected = False
 
 
-def send_cmd(cmd):
-    """Envia comando texto ao WebSocket da ESP32 (se conectado)."""
+def send_cmd(cmd, log=True):
+    """Envia comando texto ao WebSocket da ESP32 e informa se teve sucesso."""
     global ws_app, ws_connected
     if ws_connected and ws_app and ws_app.sock:
         try:
             ws_app.send(cmd)
-            print(f"  ⟶  {cmd}")
+            if log:
+                print(f"  ⟶  {cmd}")
+            return True
         except Exception as e:
             print(f"  ✖  Erro ao enviar '{cmd}': {e}")
+    return False
 
 
 def on_ws_open(wsapp):
@@ -351,19 +365,69 @@ def buttons_thread():
 # ║  JOYSTICK — LEITURA CONTÍNUA DO ADC                                    ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
-def joystick_thread(adc):
-    """
-    Loop de leitura do joystick analógico.
-    
-    O ADC retorna valores 0–255:
-      - Centro ≈ 128
-      - Eixo X: 0 = esquerda, 255 = direita
-      - Eixo Y: 0 = cima,     255 = baixo
-    
-    Apenas envia comando quando a direção MUDA (evita spam).
-    Dead-zone impede leitura acidental na posição de repouso.
-    """
+def calibrate_joystick(adc, sample_count=25):
+    """Mede o centro do joystick sem aceitar uma calibração fora do repouso."""
+    print("🕹️  [JOY] Deixe o joystick solto para calibrar...")
+    time.sleep(0.5)
+
+    x_samples = []
+    y_samples = []
+    for _ in range(sample_count):
+        x_samples.append(adc.read(JOYSTICK_X_CH))
+        y_samples.append(adc.read(JOYSTICK_Y_CH))
+        time.sleep(0.01)
+
+    measured_x = round(sum(x_samples) / len(x_samples))
+    measured_y = round(sum(y_samples) / len(y_samples))
+    stable_x = max(x_samples) - min(x_samples) <= 20
+    stable_y = max(y_samples) - min(y_samples) <= 20
+
+    # Se o manche estava inclinado durante a partida, usar o centro nominal é
+    # mais seguro do que transformar uma extremidade em novo ponto central.
+    center_x = measured_x if stable_x and abs(measured_x - JOY_CENTER) <= 30 else JOY_CENTER
+    center_y = measured_y if stable_y and abs(measured_y - JOY_CENTER) <= 30 else JOY_CENTER
+
+    if center_x != measured_x or center_y != measured_y:
+        print(
+            f"⚠️  [JOY] Calibração instável/fora do centro "
+            f"(X={measured_x}, Y={measured_y}); usando X={center_x}, Y={center_y}."
+        )
+    else:
+        print(f"✅ [JOY] Centro calibrado: X={center_x}, Y={center_y}")
+
+    return center_x, center_y
+
+
+def joystick_direction(x, y, center_x=JOY_CENTER, center_y=JOY_CENTER):
+    """Converte as leituras da Freenove em um comando direcional ou None."""
+    dx = x - center_x
+    dy = y - center_y
+
+    if JOYSTICK_INVERT_X:
+        dx = -dx
+    if JOYSTICK_INVERT_Y:
+        dy = -dy
+
+    # A placa Freenove fornece X alto para esquerda e Y alto para cima.
+    # Em diagonais, usa o eixo com maior deslocamento para emitir um só comando.
+    if abs(dx) > abs(dy):
+        if dx > DEAD_ZONE:
+            return "dir:left"
+        if dx < -DEAD_ZONE:
+            return "dir:right"
+    else:
+        if dy > DEAD_ZONE:
+            return "dir:up"
+        if dy < -DEAD_ZONE:
+            return "dir:down"
+
+    return None
+
+
+def joystick_thread(adc, center_x, center_y):
+    """Lê o joystick continuamente e envia direções para a ESP32."""
     last_dir = None
+    last_send_time = 0.0
     print(f"🕹️  [JOY] Joystick ativo (dead-zone={DEAD_ZONE}, poll={int(JOY_POLL_S*1000)}ms)")
 
     while True:
@@ -375,32 +439,40 @@ def joystick_thread(adc):
             time.sleep(1)
             continue
 
-        # Desvio do centro (128)
-        dx = x - 128
-        dy = y - 128
+        direction = joystick_direction(x, y, center_x, center_y)
+        now = time.monotonic()
 
-        direction = None
-
-        # Prioriza o eixo com maior desvio
-        if abs(dx) > abs(dy):
-            if dx > DEAD_ZONE:
-                direction = "dir:right"
-            elif dx < -DEAD_ZONE:
-                direction = "dir:left"
+        # Envia imediatamente ao mudar e repete discretamente se o manche ficar
+        # inclinado. Isso também recupera um comando feito antes do WebSocket abrir.
+        if direction:
+            direction_changed = direction != last_dir
+            if direction_changed or now - last_send_time >= JOY_REPEAT_S:
+                if send_cmd(direction, log=direction_changed):
+                    last_dir = direction
+                    last_send_time = now
         else:
-            if dy > DEAD_ZONE:
-                direction = "dir:down"
-            elif dy < -DEAD_ZONE:
-                direction = "dir:up"
-
-        # Só envia se mudou a direção
-        if direction and direction != last_dir:
-            send_cmd(direction)
-            last_dir = direction
-        elif direction is None:
-            last_dir = None  # Reset quando joystick volta ao centro
+            last_dir = None
+            last_send_time = 0.0
 
         time.sleep(JOY_POLL_S)
+
+
+def run_joystick_test(adc):
+    """Mostra leituras e direções sem precisar do ESP32 ou do Wi-Fi."""
+    center_x, center_y = calibrate_joystick(adc)
+    print("🧪 [JOY] Mova o joystick em todas as direções; Ctrl+C encerra.")
+    print("   Esperado: centro ≈128 e extremos próximos de 0/255.")
+
+    try:
+        while True:
+            x = adc.read(JOYSTICK_X_CH)
+            y = adc.read(JOYSTICK_Y_CH)
+            direction = joystick_direction(x, y, center_x, center_y)
+            label = direction[4:] if direction else "center"
+            print(f"\r   X(CH5)={x:3d}  Y(CH6)={y:3d}  → {label:<6}", end="", flush=True)
+            time.sleep(0.10)
+    except KeyboardInterrupt:
+        print("\n🧪 [JOY] Teste encerrado.")
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -414,7 +486,41 @@ def signal_handler(sig, frame):
     sys.exit(0)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Controle físico do Snake com Raspberry Pi e Freenove Projects Board."
+    )
+    parser.add_argument(
+        "--joystick-test",
+        action="store_true",
+        help="exibe X/Y e a direção sem conectar ao ESP32",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+
+    # Diagnóstico isolado: não configura Wi-Fi, WebSocket nem botões.
+    if args.joystick_test:
+        adc = None
+        try:
+            adc = ADS7830()
+            print(
+                f"🕹️  [ADC] ADS7830 em 0x{ADC_ADDRESS:02X}; "
+                f"Freenove X=CH{JOYSTICK_X_CH}, Y=CH{JOYSTICK_Y_CH}"
+            )
+            run_joystick_test(adc)
+        except OSError as e:
+            print(f"❌ [ADC] Não foi possível ler o ADS7830: {e}")
+            print("   Execute: i2cdetect -y 1  (deve mostrar 48)")
+            print("   Se não mostrar, habilite I2C no raspi-config e reinicie.")
+            sys.exit(1)
+        finally:
+            if adc is not None:
+                adc.close()
+        return
+
     print()
     print("╔═══════════════════════════════════════════════════════════════╗")
     print("║   🐍  Snake Game — Controlador Raspberry Pi + Freenove      ║")
@@ -437,36 +543,49 @@ def main():
     # 1) Configura GPIO (botões com polling)
     setup_gpio()
 
-    # 2) Inicializa ADC (joystick)
+    # 2) Inicializa ADC e calibra o joystick integrado.
+    adc = None
     try:
         adc = ADS7830()
-        # Teste rápido de leitura
         test_x = adc.read(JOYSTICK_X_CH)
         test_y = adc.read(JOYSTICK_Y_CH)
-        print(f"🕹️  [ADC] ADS7830 detectado! Leitura inicial: X={test_x}, Y={test_y}")
-    except Exception as e:
-        print(f"❌ [ADC] Falha ao inicializar ADS7830: {e}")
+        print(
+            f"🕹️  [ADC] ADS7830 detectado em 0x{ADC_ADDRESS:02X}: "
+            f"X(CH{JOYSTICK_X_CH})={test_x}, Y(CH{JOYSTICK_Y_CH})={test_y}"
+        )
+        center_x, center_y = calibrate_joystick(adc)
+    except OSError as e:
+        print(f"❌ [ADC] Falha ao ler ADS7830: {e}")
         print("   Verifique: sudo raspi-config → Interface Options → I2C → Enable")
         print("   Diagnóstico: i2cdetect -y 1  (deve mostrar 0x48)")
+        if adc is not None:
+            adc.close()
         GPIO.cleanup()
         sys.exit(1)
 
-    # 3) Inicia thread de polling dos botões
-    btn_thread = threading.Thread(target=buttons_thread, daemon=True)
-    btn_thread.start()
-
-    # 4) Inicia thread do joystick
-    joy = threading.Thread(target=joystick_thread, args=(adc,), daemon=True)
-    joy.start()
-
-    # 5) Inicia thread do WebSocket (auto-reconnect) — roda em loop infinito
+    # 3) Abre primeiro o WebSocket; as entradas aguardam/repetem até conectar.
     ws_thread = threading.Thread(target=websocket_thread, daemon=True)
     ws_thread.start()
 
+    # 4) Inicia thread de polling dos botões.
+    btn_thread = threading.Thread(target=buttons_thread, daemon=True)
+    btn_thread.start()
+
+    # 5) Inicia leitura do joystick.
+    joy = threading.Thread(
+        target=joystick_thread,
+        args=(adc, center_x, center_y),
+        daemon=True,
+    )
+    joy.start()
+
     # Mantém a main thread viva para capturar Ctrl+C
     print("\n✅ Controlador ativo! Pressione Ctrl+C para encerrar.\n")
-    while True:
-        time.sleep(1)
+    try:
+        while True:
+            time.sleep(1)
+    finally:
+        adc.close()
 
 
 if __name__ == "__main__":
