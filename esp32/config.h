@@ -17,7 +17,7 @@ const char AP_PASSWORD[] = "12345678";
 // ============================================================================
 // CONFIGURAÇÃO DO PLANO DE FUNDO
 // ============================================================================
-#define ENABLE_BACKGROUND_IMAGE   1
+#define ENABLE_BACKGROUND_IMAGE   1 
 
 // ============================================================================
 // PINOS DOS BOTÕES FÍSICOS (OPCIONAIS)

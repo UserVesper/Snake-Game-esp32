@@ -173,7 +173,24 @@ method=disabled
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 class ADS7830:
-    """Driver simples para o ADC ADS7830 (8-bit, 8 canais, I2C)."""
+    """Driver simples para o ADC ADS7830 (8-bit, 8 canais, I2C).
+    
+    Compatível com a Freenove Projects Board for Raspberry Pi v1.2.
+    """
+
+    # Lookup table de command bytes para cada canal (single-ended).
+    # Formato: SD=1 | C2:C1:C0 | PD1:PD0=00 | XX=00
+    #
+    # O mapeamento de canal do ADS7830 é NÃO-LINEAR conforme o datasheet:
+    #   Canal 0 → C2:C1:C0 = 000 → 0x80
+    #   Canal 1 → C2:C1:C0 = 100 → 0xC0
+    #   Canal 2 → C2:C1:C0 = 001 → 0x90
+    #   Canal 3 → C2:C1:C0 = 101 → 0xD0
+    #   Canal 4 → C2:C1:C0 = 010 → 0xA0
+    #   Canal 5 → C2:C1:C0 = 110 → 0xE0
+    #   Canal 6 → C2:C1:C0 = 011 → 0xB0
+    #   Canal 7 → C2:C1:C0 = 111 → 0xF0
+    _CMD_TABLE = [0x84, 0xC4, 0x94, 0xD4, 0xA4, 0xE4, 0xB4, 0xF4]
 
     def __init__(self, bus_num=I2C_BUS, address=ADC_ADDRESS):
         self.bus = smbus.SMBus(bus_num)
@@ -187,9 +204,17 @@ class ADS7830:
           Bit 7    : SD = 1 (single-ended)
           Bits 6-4 : Seleção de canal (mapeamento não-linear do datasheet)
           Bits 3-2 : PD1/PD0 = 01 (referência interna OFF, ADC ON)
+        
+        Usa lookup table ao invés de fórmula para garantir compatibilidade
+        com o mapeamento não-sequencial dos canais do ADS7830.
         """
-        # Mapeamento de canal conforme datasheet do ADS7830
-        command = 0x84 | (((channel << 2 | channel >> 1) & 0x07) << 4)
+        if channel < 0 or channel > 7:
+            raise ValueError(f"Canal ADC inválido: {channel} (deve ser 0–7)")
+        command = self._CMD_TABLE[channel]
+        # Faz uma leitura descartável para garantir que o canal selecionado
+        # está ativo, depois lê o valor real (padrão recomendado para ADS7830)
+        self.bus.write_byte(self.address, command)
+        self.bus.read_byte(self.address)
         self.bus.write_byte(self.address, command)
         return self.bus.read_byte(self.address)
 
