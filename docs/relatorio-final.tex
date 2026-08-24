@@ -1,0 +1,462 @@
+% Relatorio final — Snake Game ESP32-C3
+% Metadados abaixo podem ser ajustados antes da submissao no Overleaf.
+\documentclass[12pt,oneside,a4paper,english,brazil]{abntex2}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{lastpage}
+\usepackage{fancyhdr}
+\usepackage[section]{placeins}
+
+\definecolor{snakegreen}{HTML}{176B3A}
+\definecolor{lightgreen}{HTML}{EAF5EE}
+\definecolor{codegray}{HTML}{F4F4F4}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=snakegreen,
+  citecolor=snakegreen,
+  urlcolor=snakegreen,
+  pdftitle={Snake Game embarcado com ESP32-C3 e Raspberry Pi 3},
+  pdfauthor={Rodrigo Galvez Lima; Enzo S. Santos}
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcommand{\codigo}[1]{\texttt{#1}}
+\newcommand{\statusok}{\textbf{Implementado}}
+\newcommand{\statusparcial}{\textbf{Parcial}}
+\newcommand{\statuspendente}{\textbf{Pendente}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codegray},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  showstringspaces=false
+}
+
+\titulo{Snake Game embarcado com ESP32-C3 e controle físico por Raspberry Pi 3}
+\autor{Rodrigo Galvez Lima \\ Enzo S. Santos}
+\local{São Paulo}
+\data{2026}
+\instituicao{Universidade de São Paulo}
+\tipotrabalho{Relatório final de projeto}
+\preambulo{Relatório final apresentado como parte da avaliação da disciplina de Sistemas Embarcados.}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Snake Game embarcado}
+\fancyhead[R]{Relatório final}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{15pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\LTpre}{4pt}
+\setlength{\LTpost}{4pt}
+\sloppy
+
+\begin{document}
+\selectlanguage{brazil}
+\imprimircapa
+\imprimirfolhaderosto*
+
+\begin{resumo}
+Este trabalho apresenta o desenvolvimento incremental de um jogo Snake embarcado cuja autoridade de estado reside em um ESP32-C3. O microcontrolador executa as regras, hospeda uma interface responsiva por HTTP e sincroniza clientes por WebSocket. A solução admite entradas pelo navegador, por botões conectados ao ESP32-C3 e por uma Raspberry Pi 3 equipada com Freenove Projects Board, joystick lido pelo conversor ADS7830 e botões de ação. O firmware foi modularizado em componentes de jogo, rede, entradas, sinalização e inteligência artificial; mantém o recorde em memória não volátil e oferece modos automático e reverso. A validação documental relaciona requisitos a casos de teste e distingue inspeções estáticas reproduzíveis de ensaios de hardware ainda sem registros anexados ao repositório. A inspeção do código confirma a presença dos principais componentes e revela como limitações a ausência de autenticação e TLS, o laço cooperativo único e a falta de medições consolidadas de latência, estabilidade e usabilidade. Conclui-se que o núcleo funcional e a integração arquitetural foram implementados, mas a comprovação quantitativa de requisitos não funcionais permanece necessária para encerrar a validação experimental.
+
+\vspace{\onelineskip}
+\noindent
+\textbf{Palavras-chave}: sistemas embarcados; ESP32-C3; Raspberry Pi; WebSocket; jogo Snake; inteligência artificial.
+\end{resumo}
+
+\begin{resumo}[Abstract]
+\begin{otherlanguage*}{english}
+This report presents the incremental development of an embedded Snake game whose authoritative state is maintained by an ESP32-C3. The microcontroller executes the game rules, hosts a responsive HTTP interface, and synchronizes clients through WebSocket. Inputs can originate from the browser, buttons attached to the ESP32-C3, or a Raspberry Pi 3 fitted with a Freenove Projects Board, an ADS7830-connected joystick, and action buttons. The firmware is divided into game, network, input, signalling, and artificial-intelligence modules; it also stores the high score in non-volatile memory and provides automatic and reverse modes. Requirements are traced to test cases, while reproducible static checks are separated from hardware experiments for which raw evidence is not yet available. Source inspection confirms the main functional components and identifies the lack of authentication and TLS, the single cooperative loop, and missing consolidated latency, stability, and usability measurements as current limitations. The functional core and system integration are therefore implemented, although quantitative validation of non-functional requirements remains necessary.
+
+\vspace{\onelineskip}
+\noindent
+\textbf{Keywords}: embedded systems; ESP32-C3; Raspberry Pi; WebSocket; Snake game; artificial intelligence.
+\end{otherlanguage*}
+\end{resumo}
+
+\pdfbookmark[0]{\contentsname}{toc}
+\tableofcontents*
+\cleardoublepage
+\textual
+
+\chapter{Introdução}
+
+\section{Motivação e justificativa}
+
+Sistemas embarcados interativos integram aquisição de entradas, processamento temporal, comunicação e realimentação sob limitações de memória e energia. O jogo Snake constitui um domínio didático adequado porque suas regras são simples de observar, mas exigem atualização periódica, prevenção de movimentos inválidos, detecção de colisões, geração de alimentos, sincronização de estado e resposta previsível ao usuário.
+
+A solução dispensa um display dedicado: o ESP32-C3 cria uma rede local, serve a interface e mantém uma única partida oficial. Um navegador funciona como tela, enquanto uma Raspberry Pi 3 pode atuar como controlador físico. Essa separação permite estudar GPIO, I2C, conversão analógica, Wi-Fi e comunicação bidirecional. O uso de WebSocket segue o modelo de comunicação em duas vias definido pela RFC 6455 \cite{rfc6455}; a biblioteca utilizada oferece quadros de texto e binários para ESP32 \cite{arduinowebsockets}. O modo Access Point é compatível com a API oficial do Arduino-ESP32 \cite{espressifwifi}.
+
+\section{Objetivos}
+
+O objetivo geral é desenvolver e documentar um jogo Snake embarcado, acessível pela rede local e por controles físicos, mantendo no ESP32-C3 o estado autoritativo da partida.
+
+Os objetivos específicos são:
+
+\begin{enumerate}
+  \item implementar movimento, crescimento, pontuação, colisões, pausa, reinício e vitória;
+  \item disponibilizar interface web responsiva para computador e celular;
+  \item unificar comandos de teclado, toque, GPIO e Raspberry Pi;
+  \item sincronizar clientes por um protocolo compacto sobre WebSocket;
+  \item sinalizar estados pelo LED integrado e persistir o recorde em NVS;
+  \item oferecer velocidade configurável, modo reverso e modo automático;
+  \item empregar a Raspberry Pi 3 e a Freenove Projects Board como controlador físico;
+  \item organizar requisitos, arquitetura, riscos, testes e evidências de evolução.
+\end{enumerate}
+
+\section{Escopo e evolução}
+
+A proposta inicial concentrava a aplicação em uma Raspberry Pi 3B e previa sensores analógicos, LED RGB, servo e interface gráfica local. A implementação consolidada transferiu regras, rede e estado oficial ao ESP32-C3. A Raspberry Pi permaneceu no sistema com responsabilidade menor e explícita: ler o joystick e quatro botões, normalizar eventos e enviá-los pelo mesmo WebSocket utilizado pelo navegador. Essa decisão evita duas autoridades sobre a partida.
+
+O escopo implementado compreende tabuleiro $24\times24$, interface embarcada, controles web e físicos, Access Point, estado completo binário, reconexão, LED simples, recorde persistente, velocidade ajustável, modo reverso e IA. Potenciômetro, LDR, LED RGB, servo, obstáculos e segurança de transporte não integram a versão atual.
+
+\chapter{Especificação de requisitos}
+
+As prioridades adotadas são M (obrigatório), S (desejável) e C (evolução). ``Implementado'' indica correspondência direta no código; não substitui evidência de ensaio físico.
+
+\section{Requisitos funcionais}
+
+\small
+\begin{longtable}{C{1.0cm}C{0.7cm}p{7.0cm}p{4.0cm}}
+\toprule
+\textbf{ID} & \textbf{Pri.} & \textbf{Requisito e critério de aceite} & \textbf{Situação} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Pri.} & \textbf{Requisito e critério de aceite} & \textbf{Situação} \\
+\midrule
+\endhead
+RF01 & M & Executar o Snake em $24\times24$, com movimento, crescimento, alimento apenas em célula livre, colisão com parede/corpo e vitória ao preencher o tabuleiro. & \statusok; ensaio sistemático pendente. \\
+RF02 & M & Exibir tabuleiro, pontuação, recorde e estado em interface responsiva, com teclado, D-pad e gestos. & \statusok; validação cruzada pendente. \\
+RF03 & M & Aceitar direções por WebSocket e por quatro GPIOs locais, rejeitando inversão de $180^\circ$. & \statusok. \\
+RF04 & M & Iniciar, pausar/continuar e reiniciar a partida por comandos textuais. & \statusok. \\
+RF05 & M & Criar Access Point e servir a página por HTTP/80 e o canal bidirecional por WebSocket/81. & \statusok. \\
+RF06 & M & Enviar estado completo ao conectar e quando o cliente solicitar \codigo{sync}; realizar sincronização periódica de segurança. & \statusok. \\
+RF07 & S & Ajustar o passo entre 5 e 500 ms por comando validado, inclusive por botão da Raspberry Pi. & \statusok. \\
+RF08 & S & Oferecer controle automático que selecione movimentos válidos e busque sobrevivência. & \statusok; desempenho experimental pendente. \\
+RF09 & C & Oferecer modo reverso que inverta a cobra após o crescimento. & \statusok. \\
+RF10 & S & Persistir o melhor placar após reinicialização. & \statusok por \codigo{Preferences}/NVS. \\
+RF11 & S & Sinalizar pronto, jogando, pausado e fim por padrões do LED integrado. & \statusok com LED simples. \\
+RF12 & M & Ler joystick ADS7830 e quatro botões na Raspberry Pi e encaminhar comandos ao ESP32-C3 com reconexão automática. & \statusok no software; ensaio de bancada pendente. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Requisitos não funcionais}
+
+\small
+\begin{longtable}{C{1.0cm}p{3.0cm}p{7.2cm}p{2.5cm}}
+\toprule
+\textbf{ID} & \textbf{Atributo} & \textbf{Critério verificável} & \textbf{Situação} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Atributo} & \textbf{Critério verificável} & \textbf{Situação} \\
+\midrule
+\endhead
+RNF01 & Desempenho & Mediana da latência comando--estado visível inferior a 100 ms em ao menos 30 comandos, informando dispositivo e condições de rede. & \statuspendente. \\
+RNF02 & Confiabilidade & Operar por 30 min sem reinício, desconexão permanente ou queda monotônica da heap mínima. & \statuspendente; há instrumentação. \\
+RNF03 & Recuperação & Reconectar após perda temporária e obter estado completo em até 5 s. & \statusparcial; mecanismo presente. \\
+RNF04 & Usabilidade & Ao menos 80\% de cinco participantes devem iniciar e jogar no celular sem orientação verbal. & \statuspendente. \\
+RNF05 & Manutenibilidade & Separar configuração, jogo, IA, rede, botões, LED e página embarcada em módulos. & \statusok. \\
+RNF06 & Segurança & Não versionar credenciais pessoais; limitar o controle a rede local confiável e documentar ausência de TLS/autenticação. & \statusparcial. \\
+RNF07 & Portabilidade & Interface compatível com navegadores modernos com Canvas e WebSocket; controlador compatível com Raspberry Pi OS e I2C. & \statusparcial; matriz pendente. \\
+RNF08 & Recursos & Não alocar dinamicamente o maior pacote de estado durante transmissões; respeitar limite temporal da IA por passo. & \statusok por inspeção. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Regras e invariantes}
+
+Cada passo aplica no máximo uma direção pendente. Uma direção oposta à atual é rejeitada; a nova cabeça deve estar no tabuleiro e fora do corpo, considerando que a cauda se desloca quando não há alimentação. Ao consumir alimento, o comprimento e a pontuação aumentam e um novo alimento é escolhido apenas entre células livres. O estado oficial existe somente no ESP32-C3; navegadores e Raspberry Pi são clientes de entrada e, no caso do navegador, de apresentação.
+
+\chapter{Arquitetura da solução}
+
+\section{Arquitetura física}
+
+A \cref{fig:fisica} mostra os dispositivos e enlaces efetivamente previstos pela implementação.
+
+\begin{figure}[!htbp]
+\centering
+\begin{adjustbox}{max width=0.96\linewidth,center}
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw,rounded corners,fill=lightgreen,align=center,text width=32mm,minimum height=13mm,inner sep=2.5mm},
+  link/.style={-{Latex[length=2mm]},thick},
+  label/.style={fill=white,inner sep=1.5pt,font=\footnotesize}
+]
+\node[box] (rpi) at (0,0) {Raspberry Pi 3\\Python + Freenove};
+\node[box] (esp) at (6,0) {ESP32-C3\\firmware C++};
+\node[box] (clients) at (12,0) {Celular ou computador\\navegador web};
+\node[box] (joy) at (-2,-2.5) {Joystick\\ADS7830, CH5/CH6};
+\node[box] (btnr) at (2,-2.5) {Botões de ação\\GPIO 16/21/26/20};
+\node[box] (local) at (6,-2.5) {Entrada e saída local\\botões GPIO 2--5; LED 8};
+\draw[link] (joy.north) -- node[label,left]{I2C} (rpi.south west);
+\draw[link] (btnr.north) -- node[label,right]{GPIO} (rpi.south east);
+\draw[link,<->] (rpi.east) -- node[label,above]{Wi-Fi / WebSocket :81} (esp.west);
+\draw[link,<->] (esp.east) -- node[label,above]{HTTP :80 / WebSocket :81} (clients.west);
+\draw[link,<->] (local.north) -- node[label,right]{GPIO} (esp.south);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Arquitetura física implementada.}
+\label{fig:fisica}
+\end{figure}
+
+O ESP32-C3 opera como Access Point \codigo{Snake\_ESP32\_C3}; o endereço padrão do controlador é \codigo{192.168.4.1}. Na Freenove Projects Board, o joystick integrado usa os canais 5 e 6 do ADS7830 (endereço I2C \codigo{0x48}). Na Raspberry Pi, os GPIOs 16, 21, 26 e 20 correspondem a iniciar, pausar, reiniciar e alternar velocidade. A placa também admite quatro botões direcionais diretamente nos GPIOs 2--5, embora, no arranjo híbrido, o joystick seja a entrada direcional principal.
+
+\FloatBarrier
+
+\section{Arquitetura de software}
+
+\begin{figure}[!htbp]
+\centering
+\begin{adjustbox}{max width=0.96\linewidth,center}
+\begin{tikzpicture}[
+  font=\small,
+  comp/.style={draw,rounded corners,align=center,text width=31mm,minimum height=12mm,inner sep=2mm},
+  arr/.style={-{Latex[length=2mm]},thick}
+]
+\node[comp,fill=lightgreen] (loop) at (0,0) {\codigo{esp32.ino}\\orquestração};
+\node[comp] (net) at (-3.8,-2.4) {\codigo{network\_manager}\\HTTP + WebSocket};
+\node[comp] (game) at (0,-2.4) {\codigo{game\_logic}\\estado e regras};
+\node[comp] (io) at (3.8,-2.4) {\codigo{buttons} e\\\codigo{led\_control}};
+\node[comp] (rpi) at (-5.4,-4.8) {\codigo{rpi\_controller.py}\\ADC, GPIO e WS};
+\node[comp] (page) at (-1.8,-4.8) {\codigo{web\_page.h}\\HTML, CSS e JS};
+\node[comp] (ai) at (1.8,-4.8) {\codigo{ai\_bot}\\decisão automática};
+\node[comp] (cfg) at (5.4,-4.8) {\codigo{config.h}\\constantes e protocolo};
+\draw[arr] (loop.south west) -- (net.north);
+\draw[arr] (loop.south) -- (game.north);
+\draw[arr] (loop.south east) -- (io.north);
+\draw[arr,<->] (net.east) -- (game.west);
+\draw[arr] (net.south east) -- (page.north west);
+\draw[arr,<->] (game.south east) -- (ai.north west);
+\draw[arr] (cfg.north) -- (io.south);
+\draw[arr,<->] (rpi.north) -- (net.south);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Modelagem estática dos principais módulos.}
+\label{fig:software}
+\end{figure}
+
+O \codigo{loop()} atende HTTP e WebSocket, lê botões quando a IA está desligada, atualiza o jogo, cede execução à pilha de rede e realiza uma ressincronização a cada 2 s. Trata-se de concorrência cooperativa, não de tarefas de aplicação separadas. Na Raspberry Pi, três threads cuidam da conexão WebSocket, do polling dos botões e do joystick.
+
+\FloatBarrier
+
+\section{Comportamento}
+
+\begin{figure}[!htbp]
+\centering
+\begin{adjustbox}{max width=0.92\linewidth,center}
+\begin{tikzpicture}[
+  font=\small,
+  state/.style={draw,rounded corners,fill=lightgreen,align=center,text width=28mm,minimum height=11mm},
+  tr/.style={-{Latex[length=2mm]},thick},
+  label/.style={fill=white,inner sep=1.5pt,font=\footnotesize}
+]
+\node[state] (ready) at (-4,0) {Pronto};
+\node[state] (run) at (0,0) {Jogando};
+\node[state] (pause) at (4,0) {Pausado};
+\node[state] (end) at (0,-2.8) {Fim de jogo\\ou vitória};
+\draw[tr,bend left=13] (ready) to node[label,above]{start ou direção} (run);
+\draw[tr,bend left=13] (run) to node[label,below]{restart} (ready);
+\draw[tr,bend left=13] (run) to node[label,above]{pause} (pause);
+\draw[tr,bend left=13] (pause) to node[label,below]{continuar} (run);
+\draw[tr] (run) -- node[label,right]{colisão ou tabuleiro cheio} (end);
+\draw[tr] (end.west) -| node[label,pos=0.72,left]{restart} (ready.south);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Máquina de estados da partida.}
+\label{fig:estados}
+\end{figure}
+
+Em uma interação típica, o cliente abre \codigo{/} por HTTP, estabelece \codigo{ws://192.168.4.1:81/} e recebe um quadro de estado completo. Uma direção chega como texto, é validada por \codigo{setDirection()}, passa a pendente e é aplicada no próximo passo. Após a atualização, o firmware transmite o novo estado binário; em perda de conexão, o cliente reconecta e envia \codigo{sync}.
+
+\FloatBarrier
+
+\chapter{Implementação}
+
+\section{Firmware e estado}
+
+O tabuleiro tem 576 células. A cobra é armazenada em vetor estático de pontos com coordenadas de 8 bits. Um grid booleano de ocupação fornece consulta $O(1)$ para geração de alimento, enquanto um buffer estático comporta o maior pacote: $10+2\times576=1162$ bytes. O recorde é lido e gravado no namespace \codigo{snake} da NVS por \codigo{Preferences}. O firmware também registra heap total, livre e mínima a cada 3 s quando \codigo{DEBUG} está habilitado.
+
+O LED ativo em nível baixo fica aceso em pronto, apagado durante a partida, pisca a cada 500 ms em pausa e a cada 150 ms no fim, limitado a 3 s. Os botões locais usam \codigo{INPUT\_PULLUP}, polling e debounce global de 100 ms.
+
+\section{Rede e protocolo}
+
+O servidor HTTP entrega a página embarcada em blocos de 1024 bytes. O WebSocket habilita heartbeat e mantém uma partida global compartilhada. Quadros textuais representam comandos; os quadros binários estão resumidos na \cref{tab:protocolo}.
+
+\begin{table}[htb]
+\centering
+\caption{Protocolo da aplicação sobre WebSocket.}
+\label{tab:protocolo}
+\small
+\begin{tabularx}{\textwidth}{C{1.4cm}C{1.5cm}Y C{2.1cm}}
+\toprule
+\textbf{Código} & \textbf{Direção} & \textbf{Conteúdo} & \textbf{Tamanho} \\
+\midrule
+\codigo{0x01} & ESP $\to$ cliente & flags, score, recorde, alimento, comprimento e pares $(x,y)$ & $10+2n$ bytes \\
+\codigo{0x04} & ESP $\to$ cliente & evento e pontuação em 16 bits & 4 bytes \\
+\codigo{dir:*} & cliente $\to$ ESP & up, down, left ou right & texto \\
+\codigo{action:*} & cliente $\to$ ESP & start, pause, restart, speed, IA ou reverso & texto \\
+\codigo{sync} & cliente $\to$ ESP & solicitação de estado completo & texto \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+As flags codificam execução, pausa, fim, direção, IA, vitória e modo reverso. O placar, o recorde e o comprimento usam dois bytes little-endian. A implementação não define versão explícita do protocolo, autenticação ou criptografia; por isso, compatibilidade e segurança dependem de rede confiável e evolução coordenada dos clientes.
+
+\section{Controlador Raspberry Pi}
+
+O script Python configura ou seleciona a rede do ESP32-C3, acessa o ADS7830 por \codigo{smbus2}, calibra o centro do joystick com 25 amostras e aplica zona morta padrão de 40 unidades. Em diagonais, somente o eixo com maior deslocamento gera comando. Mudanças são enviadas imediatamente e repetidas enquanto o joystick permanece inclinado. Os botões são lidos a cada 20 ms, com debounce de 200 ms. O cliente WebSocket usa heartbeat e tenta reconectar após falha.
+
+O utilitário \codigo{--joystick-test} isola ADC e calibração do restante do sistema, permitindo verificar canais, centro e inversão dos eixos antes da integração. O script \codigo{setup\_wifi.sh} documenta habilitação de I2C, instalação de dependências e configuração de rede.
+
+\section{Inteligência artificial}
+
+O módulo contém estruturas para A*, busca em largura, flood fill, simulação virtual e ciclo Hamiltoniano. A formulação clássica do A* combina custo acumulado e heurística para escolher caminhos \cite{hart1968}. Na rotina atualmente chamada pelo jogo, a decisão usa principalmente índices de um ciclo Hamiltoniano, atalhos considerados válidos e flood fill como emergência; as rotinas A* e de verificação por BFS permanecem no módulo, mas não são chamadas pelo fluxo principal desta revisão. Essa distinção é relevante para não atribuir ao executável uma estratégia diferente da efetivamente selecionada.
+
+Há orçamento de 30 ms por passo para as rotinas que consultam \codigo{aiTimedOut()}, além de chamadas a \codigo{yield()} durante buscas. A segurança completa do modo automático precisa ser comprovada em execuções longas e em diferentes comprimentos da cobra.
+
+\section{Ferramentas, linguagens e hardware}
+
+\begin{table}[htb]
+\centering
+\caption{Tecnologias empregadas.}
+\small
+\begin{tabularx}{\textwidth}{p{3.2cm}Y}
+\toprule
+\textbf{Categoria} & \textbf{Itens} \\
+\midrule
+Linguagens & C++/Arduino, Python 3, HTML5, CSS3, JavaScript e shell. \\
+Bibliotecas/APIs & Arduino-ESP32, \codigo{WiFi}, \codigo{WebServer}, \codigo{WebSocketsServer}, \codigo{Preferences}, RPi.GPIO, smbus2 e websocket-client. \\
+Hardware & ESP32-C3, Raspberry Pi 3, Freenove Projects Board v1.2, ADS7830, joystick, botões e LED integrado. \\
+Ferramentas & Git/GitHub, Arduino IDE, compilador C++17 para o protótipo desktop, navegador e Overleaf/LaTeX. \\
+Protocolos & GPIO, I2C, IEEE 802.11/Wi-Fi, HTTP e WebSocket. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{Metodologia de desenvolvimento}
+
+Foi adotado desenvolvimento incremental orientado a entregas. O histórico registra protótipo web, versão desktop, primeira documentação, modularização do firmware, otimizações, IA, persistência NVS e integração com Raspberry Pi. Há marcas \codigo{v1.0.0}, \codigo{v2.0.0} e \codigo{v3.0.0}, além de merge por pull request. Essa evolução reduz o risco de integrar simultaneamente regras, hardware e rede.
+
+As decisões foram confrontadas com o código para distinguir proposta, implementação e evidência. A modularização substituiu o sketch monolítico por arquivos com responsabilidades delimitadas. Os protótipos em navegador e terminal serviram como apoio à experimentação da jogabilidade, mas não são testes do firmware embarcado.
+
+Antes da entrega, há uma pendência de processo: a inspeção de 23 de agosto de 2026 encontrou as branches locais \codigo{main}, \codigo{relatorio-semana2}, \codigo{release/2.0.0} e \codigo{release/3.0.1}, além de remotas correspondentes. Como a diretriz exige somente \codigo{main} na entrega final, as branches de trabalho devem ser integradas e removidas de forma controlada após confirmação da equipe. A branch não foi alterada durante a elaboração deste relatório.
+
+\chapter{Validação e resultados}
+
+\noindent\href{https://drive.google.com/file/d/16LNKSdeaRtFvCOqEGcbj0Wj4yJlLyRIZ/view?usp=sharing}{Demonstração do projeto em vídeo}
+
+\section{Estratégia}
+
+A validação combina inspeção estática, compilação, testes funcionais de bancada e medições. Um resultado somente é considerado experimental quando acompanhado por data, configuração, responsável, procedimento e dado bruto. Na ausência desses registros, a situação permanece pendente, mesmo que o código correspondente exista.
+
+\section{Resultados verificáveis no repositório}
+
+\begin{table}[htb]
+\centering
+\caption{Resultados da inspeção estática realizada em 23 de agosto de 2026.}
+\small
+\begin{tabularx}{\textwidth}{C{1.2cm}Y p{2.6cm}}
+\toprule
+\textbf{ID} & \textbf{Evidência e resultado} & \textbf{Situação} \\
+\midrule
+VE01 & Os módulos de configuração, jogo, IA, rede, botões, LED e página embarcada estão presentes e são incluídos pelo sketch. & Aprovado \\
+VE02 & Comandos enviados por página e Raspberry Pi possuem tratadores correspondentes no servidor: direção, start, pause, restart, speed, IA, reverso e sync. & Aprovado \\
+VE03 & O maior estado completo cabe no buffer estático: 1162 bytes para 576 segmentos. & Aprovado por análise \\
+VE04 & A reversão direta é rejeitada por \codigo{isOpposite}; alimento é escolhido a partir do conjunto de células livres. & Aprovado por inspeção \\
+VE05 & Recorde é persistido em NVS quando supera o anterior e restaurado no reset. & Aprovado por inspeção \\
+VE06 & O controlador define CH5/CH6, calibração, zona morta, ações GPIO, heartbeat e reconexão. & Aprovado por inspeção \\
+VE07 & O histórico contém commits incrementais, tags de três versões e merge por pull request. & Aprovado \\
+VE08 & Compilação do firmware, C++ desktop e validação sintática Python/JavaScript no ambiente desta revisão. & Não executado: toolchain indisponível \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Os resultados VE01--VE07 demonstram consistência estrutural, não comportamento elétrico nem desempenho em tempo real. Não foram encontrados no repositório arquivos de log, capturas, séries temporais ou testes automatizados que comprovem latência, estabilidade de 30 min, taxa de sucesso da IA ou ensaio com usuários.
+
+\section{Casos de teste e rastreabilidade}
+
+\small
+\begin{longtable}{C{1.0cm}p{2.3cm}p{6.5cm}p{3.3cm}}
+\toprule
+\textbf{CT} & \textbf{Requisitos} & \textbf{Procedimento e resultado esperado} & \textbf{Estado/evidência} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{CT} & \textbf{Requisitos} & \textbf{Procedimento e resultado esperado} & \textbf{Estado/evidência} \\
+\midrule
+\endhead
+CT01 & RF01, RF09 & Executar partidas cobrindo alimento, parede, corpo, vitória e reversão; estado sempre válido. & Pendente de execução. \\
+CT02 & RF02, RNF04, RNF07 & Jogar em dois desktops e dois celulares; aplicar protocolo de usabilidade com cinco pessoas. & Pendente. \\
+CT03 & RF03, RF04 & Repetir direções por teclado, toque e GPIO; testar oposição, start, pause e restart. & Parcial: VE02/VE04. \\
+CT04 & RF05, RF06, RNF03 & Conectar dois clientes, interromper um por 3 s e reconectar; estado converge em até 5 s. & Mecanismo inspecionado; ensaio pendente. \\
+CT05 & RF07, RNF01 & Selecionar 200/100/50/20 ms e medir 30 comandos com timestamps no envio e renderização. & Pendente. \\
+CT06 & RF08, RNF08 & Executar ao menos 100 partidas automáticas, registrando placar, motivo de término e maior tempo da IA. & Pendente. \\
+CT07 & RF10 & Gerar novo recorde, desligar e religar; valor deve permanecer. & VE05; hardware pendente. \\
+CT08 & RF11 & Percorrer estados e filmar o LED com referência temporal. & Código inspecionado; hardware pendente. \\
+CT09 & RF12, RNF03 & Testar CH5/CH6, quatro botões, perda de Wi-Fi e retorno; comandos devem chegar uma vez e reconectar. & VE06; bancada pendente. \\
+CT10 & RNF02, RNF08 & Jogar por 30 min; salvar heap livre/mínima e reinícios, sem tendência contínua de queda. & Instrumentação presente; pendente. \\
+CT11 & RNF05 & Alterar uma constante e recompilar sem mudanças cruzadas indevidas; revisar dependências. & VE01 aprovado. \\
+CT12 & RNF06 & Tentar controlar a partida fora da rede autorizada e inspecionar credenciais versionadas. & Parcial; sem TLS/autenticação. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Modelo para registro experimental}
+
+Para cada ensaio devem ser anexados: versão/tag e hash do commit; modelo das placas e fonte; versões do Arduino-ESP32 e bibliotecas; navegador e sistema operacional; topologia de rede; data e responsável; passos; resultado bruto; critério; conclusão. Para RNF01, recomenda-se calcular mediana e percentil 95 sem misturar velocidades do jogo. Para RNF02, devem ser preservados os logs de heap mínima. Imagens podem comprovar montagem e estados, mas não substituem dados temporais.
+
+\chapter{Riscos, limitações e trabalhos futuros}
+
+\begin{table}[htb]
+\centering
+\caption{Principais riscos e ações recomendadas.}
+\small
+\begin{tabularx}{\textwidth}{p{3.2cm}Y Y}
+\toprule
+\textbf{Risco/limitação} & \textbf{Consequência} & \textbf{Mitigação} \\
+\midrule
+Sem TLS/autenticação & Qualquer cliente no AP pode controlar a partida. & Credencial não padrão, autenticação de aplicação e proxy TLS quando aplicável. \\
+Senha padrão no código & Acesso previsível e alteração exige recompilar. & Provisionamento e armazenamento seguro; não publicar segredos pessoais. \\
+Laço cooperativo único & Rede e IA podem elevar jitter. & Medir primeiro; depois separar filas/tarefas se o requisito falhar. \\
+IA sem campanha de teste & Possíveis becos sem saída ou estouro do orçamento. & Simulações repetíveis, sementes registradas e telemetria do tempo de decisão. \\
+Polling/debounce global & Entradas rápidas podem ser perdidas. & Fila de eventos e debounce por botão, conforme resultados medidos. \\
+Partida global & Clientes interferem entre si. & Declarar comportamento ou criar sessões com autoridade separada. \\
+Ausência de evidência bruta & Requisitos não funcionais não podem ser aceitos. & Versionar logs, CSVs, fotos e roteiro assinado em \codigo{docs/evidencias}. \\
+Branches extras & Descumprimento da regra de entrega. & Integrar em \codigo{main}, criar tag final e remover branches somente após revisão. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trabalhos futuros incluem automatizar testes da lógica em ambiente host, versionar o protocolo, medir latência ponta a ponta, reforçar segurança, migrar tarefas críticas para filas/FreeRTOS se necessário e avaliar sensores e atuadores originalmente propostos apenas quando contribuírem para requisitos mensuráveis.
+
+\chapter{Conclusão}
+
+O projeto atingiu o objetivo central de integrar jogo, rede, interface e controles físicos mantendo o ESP32-C3 como única autoridade. Os requisitos funcionais principais possuem implementação identificável: regras do Snake, interface responsiva, HTTP/WebSocket, sincronização, modos adicionais, recorde em NVS, LED e controlador Raspberry Pi. A arquitetura evoluiu de um protótipo monolítico para módulos claros e reutilizou o mesmo protocolo para diferentes fontes de entrada.
+
+Nem todos os objetivos podem, contudo, ser declarados validados. O repositório comprova estrutura e evolução, mas não contém evidências quantitativas suficientes para aceitar latência inferior a 100 ms, estabilidade prolongada, usabilidade ou eficácia da IA. Também permanecem limitações de segurança e processo, especialmente o AP com credencial padrão e branches extras antes da entrega final.
+
+As principais lições são a importância de definir uma única autoridade de estado, separar implementação de comprovação e projetar protocolos simples com recuperação explícita. Com a execução e o arquivamento dos casos pendentes, a consolidação em \codigo{main} e a criação da release final, a solução estará adequadamente fechada tanto do ponto de vista técnico quanto documental.
+
+\end{document}
